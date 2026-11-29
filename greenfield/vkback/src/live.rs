@@ -763,6 +763,7 @@ impl Live {
         match released {
             None if crate::maporder::is_deferred(seq) => {
                 let t0 = crate::tick::Tick::now();
+                crate::lat::ev("rmhand", seq, 0);
                 self.be.queue_call(Box::new(move || crate::maporder::release(seq)));
                 self.be.pf("live: remap in queue order: handed to the submission thread", t0);
                 if let Some(Held::Remap { released, .. }) = self.held.get_mut(&queue).and_then(|h| h.front_mut()) {
@@ -824,10 +825,13 @@ impl Live {
         }
         let n = if w.wide { 8 } else { 4 };
         let mut raw = [0u8; 8];
-        // victory-gpu: memory that cannot be read counts as met. (`read_self` cannot read umem's
-        // mappings, where the title keeps these values, so every wait counted as met: live4.)
+        // A value nothing can read (not CPU-mapped and not in umem's mappings, `peek_small` reads both) is
+        // an address the title gave that resolves to nothing: rule 32, loud (it was silently "met" until
+        // boat30-3). It still counts as met, as victory-gpu does, so the queue goes on rather than hang.
         if !peek_small(w.address, &mut raw[..n]) {
             self.value_unreadable.set(self.value_unreadable.get() + 1);
+            let a = w.address;
+            umem::loud::fail("vkback live: a wait value cannot be read (counted as met)", || format!("address {a:#x}, {n} bytes"));
             return true;
         }
         w.holds_for(u64::from_le_bytes(raw))

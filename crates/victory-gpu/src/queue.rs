@@ -237,13 +237,21 @@ impl Written {
         };
         #[cfg(all(windows, feature = "diagnostics"))]
         crate::timeline::told("written when its list had run", at as usize, value);
-        // SAFETY: the title names writable GPU memory (unified with ours).
-        unsafe {
-            if bytes == 4 {
-                at.cast::<u32>().write_unaligned(value as u32);
-            } else {
-                at.cast::<u64>().write_unaligned(value);
+        // The GPU's write on the console: it may land in a GPU-only view, which has no CPU mapping here,
+        // so it goes through the runtime's writer (victory-hle xmem `write_title`, boat30-3).
+        let le = value.to_le_bytes();
+        match crate::resource::title_writer() {
+            Some(write) => {
+                if !write(at as usize, &le[..bytes]) {
+                    static FAILED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let n = FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    if n <= 16 || n.is_power_of_two() {
+                        tracing::error!(n, at = format_args!("{:#x}", at as usize), bytes, "rule32: a GPU write emulated by the CPU could not be written");
+                    }
+                }
             }
+            // SAFETY: the title names writable GPU memory (unified with ours); no runtime writer: no GPU-only views.
+            None => unsafe { std::ptr::copy_nonoverlapping(le.as_ptr(), at, bytes) },
         }
         // A fence's value: the events waiting for it are set (fork 85c425a97).
         crate::fence::written(at as usize, bytes);

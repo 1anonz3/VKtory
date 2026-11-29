@@ -1516,6 +1516,7 @@ fn protect_alias(g: &mut Guards, block: usize) -> bool {
     }
     // Ahead of the protection.
     PROTECTED.set(block);
+    if gpu_only_blocks(block, block + 1) { g.protected.insert(block); return true; } // nothing CPU-mapped to protect
     let mut old = 0;
     #[cfg(feature = "diagnostics")]
     let started = std::time::Instant::now();
@@ -1543,6 +1544,7 @@ fn protect_alias(g: &mut Guards, block: usize) -> bool {
 /// they were: one call failed, or what is there is not ours to guard).
 fn set_read_only(from: usize, to: usize) -> bool {
     use windows_sys::Win32::System::Memory::{PAGE_READONLY, PAGE_READWRITE, VirtualProtect};
+    if gpu_only_blocks(from, to) { return true; } // nothing CPU-mapped to protect (gpuonly.rs)
     let mut old = 0;
     #[cfg(feature = "diagnostics")]
     let started = std::time::Instant::now();
@@ -1783,9 +1785,9 @@ fn unguard(g: &mut Guards, blocks: &[usize]) {
     }
     for &block in blocks {
         let mut old = 0;
-        // SAFETY: a block we made read-only.
+        // SAFETY: a block we made read-only (a GPU-only one was never protected: nothing to give back).
         unsafe {
-            if VirtualProtect((block * BLOCK) as *const _, BLOCK, PAGE_READWRITE, &mut old) != 0
+            if !gpu_only_blocks(block, block + 1) && VirtualProtect((block * BLOCK) as *const _, BLOCK, PAGE_READWRITE, &mut old) != 0
                 && !matches!(old, PAGE_READONLY | PAGE_READWRITE)
             {
                 // Not what we left there: the address is other memory's
@@ -2167,39 +2169,6 @@ pub fn title_memory_reading_now() -> Option<Reading> {
     }
 }
 
-/// Ranges of title memory that umem (VICTORY_UMEM) backs with dma-buf mappings: start -> end.
-static UMEM: Mutex<std::collections::BTreeMap<usize, usize>> = Mutex::new(std::collections::BTreeMap::new());
-static UMEM_ANY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// umem mapped (`on`) or unmapped `[at, at + len)`: the kernel's write watch does not see
-/// writes there, so such memory is watched by the guards like a view.
-pub fn title_umem_mapped(at: usize, len: usize, on: bool) {
-    let mut m = UMEM.lock().unwrap_or_else(|e| e.into_inner());
-    UMEM_ANY.store(true, std::sync::atomic::Ordering::Relaxed);
-    if on {
-        m.insert(at, at + len);
-    } else {
-        m.remove(&at);
-    }
-    // (The caller tells the change itself: `title_memory_remapped` after a mapping,
-    // `title_memory_unmapping` before an unmapping.)
-}
-
-fn umem_has(at: usize) -> bool {
-    if !UMEM_ANY.load(std::sync::atomic::Ordering::Relaxed) {
-        return false;
-    }
-    let m = UMEM.lock().unwrap_or_else(|e| e.into_inner());
-    !m.is_empty() && m.range(..=at).next_back().is_some_and(|(_, &end)| at < end)
-}
-
-fn umem_overlaps(start: usize, end: usize) -> bool {
-    if !UMEM_ANY.load(std::sync::atomic::Ordering::Relaxed) {
-        return false;
-    }
-    let m = UMEM.lock().unwrap_or_else(|e| e.into_inner());
-    !m.is_empty() && m.range(..end).next_back().is_some_and(|(_, &e)| e > start)
-}
 
 /// The runtime mapped title memory `[at, at + len)`: what it shows is new,
 /// so it is no longer guarded (nor known unmapped), and read-write.
@@ -2338,6 +2307,10 @@ fn title_memory_changed(at: usize, len: usize) -> std::sync::MutexGuard<'static,
 }
 
 // ---- vkback live: title writes pushed to the renderer (watch/live.rs) --------------------------
+mod umemranges;
+pub use umemranges::{title_gpu_only_mapped, title_umem_mapped};
+pub(crate) use umemranges::gpu_only_blocks;
+use umemranges::{umem_has, umem_overlaps};
 mod live;
 use live::{live_note, live_reopen};
 pub(crate) use live::{live_guard, live_take_written};

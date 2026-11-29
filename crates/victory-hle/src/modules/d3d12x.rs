@@ -20,6 +20,8 @@ extern "system" fn create_device(
     victory_gpu::resource::use_allocator(super::xmem::XMemAlloc, super::xmem::XMemFree);
     victory_gpu::resource::use_page_mapper(super::xmem::map_alias);
     victory_gpu::resource::use_many_page_mapper(super::xmem::map_aliases);
+    // The GPU's writes the CPU emulates (timestamps) may land in GPU-only views (xmem `gpu_only_space`).
+    victory_gpu::resource::use_title_writer(super::xmem::write_title);
     // The lists' upload memory is the card's memory where the title's is (umem).
     #[cfg(windows)]
     if super::umem::enabled() {

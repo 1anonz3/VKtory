@@ -1607,6 +1607,24 @@ fn into_destination(
     len: usize,
     mut fill: impl FnMut(&mut [u8]) -> Result<usize, HRESULT>,
 ) -> Result<(), HRESULT> {
+    if request.options & PAGE_DESTINATION == 0 && super::xmem::gpu_only_touched(request.destination as usize, len) {
+        // An address in a GPU-only view space (xmem `gpu_only_space`): nothing is mapped there for the CPU,
+        // as on the console, where DirectStorage's hardware writes it. The bytes are made beside and go in
+        // through the one entry point, `write_title` (the pool window), then are noted as below.
+        let at = request.destination as usize;
+        let mut data = vec![0u8; len];
+        let n = fill(&mut data)?.min(len);
+        let written = timed(Stage::Notice, || {
+            let ok = super::xmem::write_title(at, &data[..n]);
+            if super::xmem::stream_notice() {
+                victory_gpu::kernel_will_write(at, len);
+            } else {
+                victory_gpu::title_memory_written(at, len, false);
+            }
+            ok
+        });
+        return if written { Ok(()) } else { Err(windows_sys::Win32::Foundation::E_FAIL) };
+    }
     if request.options & PAGE_DESTINATION == 0 {
         // Raw reads land through the kernel, which does not fault into the
         // GPU side's guard on title buffers; open them first, and until the

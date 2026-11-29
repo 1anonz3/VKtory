@@ -73,6 +73,17 @@ for l in open(os.path.join(D, 'lat.txt'), errors='replace'):
         ev.append((int(p[0]), k, int(p[2]), int(p[3])))
         if k == 'period_ps': period = int(p[2])
 ev.sort(key=lambda e: e[0])
+# Remap steps (maporder.rs, boat30-2): rmhand (renderer reached it) -> rmrel (released on the submission thread) ->
+# rmtake (the remapper took it) -> rmdone (mapped, reported with the remapper's next call; covers every seq <= a).
+rm = collections.defaultdict(dict); rmdone = []
+for t, k, x, y in ev:
+    if k in ('rmhand', 'rmrel', 'rmtake'): rm[x].setdefault(k, t)
+    elif k == 'rmdone': rmdone.append((x, t))
+if rm:
+    rmdone.sort(); dn = [d for d, _ in rmdone]
+    for seq, st in rm.items():
+        i = bisect.bisect_left(dn, seq)
+        if i < len(dn): st['rmdone'] = rmdone[i][1]
 if world is None: world = ev[0][0]
 ns = period / 1000.0
 pres = [(e[0], e[2]) for e in ev if e[1] == 'present']
@@ -360,6 +371,14 @@ if agg:
     print(f'renderer labels in the frames over {MIN:g} ms (own ms, frames, total ms):')
     for lb, (o, n, t) in sorted(agg.items(), key=lambda z: -z[1][0])[:LABELS]:
         print(f'   {o:9.0f} {n:5d} {t:9.0f}  {lb}')
+if rm:
+    steps = (('rmhand', 'rmrel', 'reached -> released (submission thread)'), ('rmrel', 'rmtake', 'released -> taken (remapper)'),
+             ('rmtake', 'rmdone', 'taken -> done (mapping work)'))
+    full = [st for st in rm.values() if all(k in st for k in ('rmhand', 'rmrel', 'rmtake', 'rmdone'))]
+    print(f'remap steps over {len(full)} remaps (ms: p50 / p90 / p99 / max / sum):')
+    for a_, b_, what in steps:
+        v = sorted((st[b_] - st[a_]) / 1e6 for st in full)
+        if v: print(f'   {what:42s} {v[len(v)//2]:7.2f} {v[int(.9*len(v))]:7.2f} {v[int(.99*len(v))]:7.2f} {v[-1]:7.2f} {sum(v):9.0f}')
 slt = [s for s, _ in slow]
 for x in sorted(frames, key=lambda x: -x['f'])[:N]:
     fr = x['fr']

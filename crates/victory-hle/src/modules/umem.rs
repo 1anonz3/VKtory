@@ -548,12 +548,18 @@ pub(crate) fn pool_free(start: u64, bytes: usize) {
 /// Pool bytes `[offset, offset + len)` shown at `at`, over what is mapped there. False if umem
 /// refused.
 pub(crate) fn pool_show(offset: u64, len: usize, at: usize) -> bool {
-    pool_view(offset, len, at, false)
+    pool_view(offset, len, at, false, false)
+}
+
+/// [`pool_show`] for the GPU alone: umem binds the pages at `at` and maps nothing for the CPU (a view in
+/// one of the title's GPU-only spaces, xmem `gpu_only_space`).
+pub(crate) fn pool_show_gpu_only(offset: u64, len: usize, at: usize) -> bool {
+    pool_view(offset, len, at, false, true)
 }
 
 /// [`pool_show`]; `own`: `at` is in our window ([`pool_window`]), never a title address, so umem does
 /// not take a view there past the title window for a rule-32 error (umem `host_range`).
-fn pool_view(offset: u64, len: usize, at: usize, own: bool) -> bool {
+fn pool_view(offset: u64, len: usize, at: usize, own: bool, gpu_only: bool) -> bool {
     let (Some(p), Some(Some(c))) = (POOL.get().and_then(Option::as_ref), CLIENT.get()) else { return false };
     let class = super::viewspace::class_at(at);
     // Placed by space (was `VICTORY_UMEM_POOL_PLACE=space`, row 5a; the default since the merge of test-1129b,
@@ -564,7 +570,8 @@ fn pool_view(offset: u64, len: usize, at: usize, own: bool) -> bool {
     // A GPU-only view proves nothing: the census (placement b1) found 5.0 of the 6.2 GB pool allocation shown
     // GPU-only AND through the cached CPU spaces (0x4, 0x2004), and the 768 MB allocation shown only write-combined.
     let want = if class & super::viewspace::WRITE_COMBINED != 0 { 1 } else { 0 };
-    let r = call(c, OP_POOL_VIEW, &[p.id, offset, len as u64, at as u64, want, u64::from(own)]);
+    let flags = u64::from(own) | if gpu_only { codes::POOL_VIEW_GPU_ONLY } else { 0 };
+    let r = call(c, OP_POOL_VIEW, &[p.id, offset, len as u64, at as u64, want, flags]);
     if r.ret == 0 && class & (super::viewspace::CPU_CACHED | super::viewspace::BOTH_CACHED) != 0 {
         // A cached CPU view over a chunk in VRAM or write-combined GTT: the title's CPU reads there are
         // 0.02-0.16 GB/s. Counted and logged in the summary (rule 5).
@@ -612,7 +619,7 @@ pub(crate) fn pool_window(offset: u64, len: usize, missing: impl Fn(u64) -> bool
         if run == 0 {
             continue; // shown by another thread meanwhile
         }
-        if !pool_view(page * PAGE, (run * PAGE) as usize, p.window + (page * PAGE) as usize, true) {
+        if !pool_view(page * PAGE, (run * PAGE) as usize, p.window + (page * PAGE) as usize, true, false) {
             return None;
         }
         POOL_WINDOWED.fetch_add(run, Ordering::Relaxed);

@@ -397,3 +397,36 @@ fn span_of_follows_view_changes() {
     assert!(h.mem.span_of(pool(0)).is_none());
 }
 
+
+/// boat30-3 (C2): a GPU-only pool view is bound for the GPU (the GPU writes and reads it) with nothing mapped
+/// for the CPU at its address; `read_backing` reads its bytes (vkback's wait values there); an unview leaves the
+/// caller's reservation as it was; a CPU view of the same page elsewhere sees the GPU's writes.
+#[test]
+fn gpu_only_pool_view_has_no_cpu_mapping_and_reads_through_backing() {
+    let h = harness(small_cfg());
+    let w = window(256 * MIB);
+    let pool = h.mem.create_pool(Kind::GttCached, 64 * MIB, 4 * MIB).unwrap();
+    let (cpu, gpu) = (w, w + 128 * MIB as usize);
+    h.mem.pool_view(pool, 0, 64 * KIB, cpu).unwrap();
+    h.mem.pool_view_gpu_only(pool, 0, 64 * KIB, gpu, None).unwrap();
+    assert!(!readable(gpu), "a GPU-only view maps nothing for the CPU");
+    // The GPU writes through the GPU-only address; the CPU view of the same page sees it.
+    h.fill(gpu + 4096, 4096, 0x5157_0001);
+    unsafe { assert_eq!(rd(cpu + 4096), 0x5157_0001) };
+    // A wait value the GPU wrote there is read from the backing, not "unreadable".
+    let mut v = [0u8; 8];
+    h.mem.read_backing(gpu + 4096, &mut v).unwrap();
+    assert_eq!(u32::from_le_bytes(v[..4].try_into().unwrap()), 0x5157_0001);
+    assert!(h.mem.read_backing(gpu + 64 * KIB as usize, &mut v).is_err(), "past the view: not umem's");
+    // protect leaves it alone; unview drops the GPU binding without touching the reservation.
+    h.mem.protect(gpu, 64 * KIB, Prot::Read).unwrap();
+    h.mem.unview(gpu, 64 * KIB).unwrap();
+    assert!(!readable(gpu));
+    assert!(h.mem.read_backing(gpu + 4096, &mut v).is_err());
+    // A GPU-only view replaced by a CPU view at the same address works (and back again).
+    h.mem.pool_view_gpu_only(pool, 0, 64 * KIB, gpu, None).unwrap();
+    h.mem.pool_view(pool, 0, 64 * KIB, gpu).unwrap();
+    unsafe { assert_eq!(rd(gpu + 4096), 0x5157_0001) };
+    h.mem.unview(gpu, 64 * KIB).unwrap();
+    h.mem.destroy_pool(pool).unwrap();
+}

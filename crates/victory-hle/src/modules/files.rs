@@ -528,6 +528,16 @@ pub extern "C" fn _wfsopen(path: *const u16, mode: *const u16, share: i32) -> Fi
 // destinations and retry a failed `ReadFile` forever. So the destination
 // is opened first, and not guarded again before the call is done.
 
+/// A kernel read of the title's into a GPU-only view space (xmem `gpu_only_space`): nothing is mapped
+/// there for the CPU, so the kernel refuses the write (the console's CPU has no access there either).
+/// Rule 32: named and counted, with the address and the call; the call goes on and fails as the host
+/// makes it.
+fn title_read_into_gpu_only(at: usize, len: usize, call: &'static str) {
+    if super::xmem::gpu_only_touched(at, len) {
+        crate::loud::fail("a kernel read of the title's into a GPU-only page (the kernel refuses it)", || format!("{call} into {at:#x}, {len} bytes"));
+    }
+}
+
 pub extern "system" fn ReadFile(
     file: *mut c_void,
     buffer: *mut u8,
@@ -535,6 +545,7 @@ pub extern "system" fn ReadFile(
     read: *mut u32,
     overlapped: *mut c_void,
 ) -> i32 {
+    title_read_into_gpu_only(buffer as usize, len as usize, "ReadFile");
     let writing = victory_gpu::kernel_writing(buffer as usize, len as usize);
     let done = host!("kernel32.dll", "ReadFile": extern "system" fn(*mut c_void, *mut u8, u32, *mut u32, *mut c_void) -> i32)(
         file, buffer, len, read, overlapped,
@@ -570,6 +581,7 @@ pub extern "system" fn ReadFile(
 /// own writes. Returns the items read, as the CRT does; the bytes of a
 /// partial last item are copied too, as the CRT leaves them.
 pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
+    title_read_into_gpu_only(buffer as usize, size.saturating_mul(count), "fread");
     let _writing = victory_gpu::kernel_writing(buffer as usize, size.saturating_mul(count));
     host!("ucrtbase.dll", "fread": extern "C" fn(*mut u8, usize, usize, File) -> usize)(
         buffer, size, count, stream,

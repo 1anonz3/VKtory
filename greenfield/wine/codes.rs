@@ -38,8 +38,11 @@ pub const OP_PROTECT: u32 = 10;
 /// a0 = kind, a1 = size, a2 = chunk size. o0 = pool.
 pub const OP_POOL_CREATE: u32 = 11;
 /// a0 = pool, a1 = offset, a2 = len, a3 = at, a4 = kind for the chunks this view backs (0: the pool's, else kind + 1).
-/// a5 bit 0: `at` is the caller's own window over the pool, never a title address (umem `host_range`).
+/// a5 bit 0: `at` is the caller's own window over the pool, never a title address (umem `host_range`);
+/// a5 [`POOL_VIEW_GPU_ONLY`]: bound for the GPU only, nothing mapped for the CPU (umem `pool_view_gpu_only`).
 pub const OP_POOL_VIEW: u32 = 12;
+/// `OP_POOL_VIEW` a5 bit: a view in one of the title's GPU-only view spaces (console protection 0x800).
+pub const POOL_VIEW_GPU_ONLY: u64 = 2;
 /// a0 = pool, a1 = offset, a2 = len.
 pub const OP_POOL_RELEASE: u32 = 13;
 /// a0 = pool.

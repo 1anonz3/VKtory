@@ -117,6 +117,9 @@ fn live_protect(g: &mut Guards, covers: &mut BTreeMap<usize, usize>, blocks: imp
     let asked: Vec<usize> = blocks.collect();
     let todo: Vec<usize> = asked.iter().copied().filter(|&b| !g.protected.contains(b) && !busy(b)).collect();
     let set = |from: usize, to: usize| {
+        if super::gpu_only_blocks(from, to) {
+            return true;
+        }
         let mut old = 0;
         // SAFETY: title memory; only its protection changes.
         unsafe { VirtualProtect((from * BLOCK) as *const _, (to - from) * BLOCK, PAGE_READONLY, &mut old) != 0 }

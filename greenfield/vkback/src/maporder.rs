@@ -177,6 +177,9 @@ pub fn release(seq: u64) {
     let mut s = m.lock().unwrap_or_else(|p| p.into_inner());
     s.reached = s.reached.max(seq);
     if s.deferred.remove(&seq) {
+        // Latency trace (boat30-2): a remap's steps hand (renderer) -> rmrel (here, the submission thread)
+        // -> rmtake (the remapper took it) -> rmdone (reported mapped), for frames.py's remap split.
+        crate::lat::ev("rmrel", seq, 0);
         s.released.push_back(seq);
         COUNTS[C_RELEASED].fetch_add(1, Relaxed);
         if let Some(r) = s.ranges.get(&seq) {
@@ -245,6 +248,7 @@ pub fn take_released(out: &mut [u64], wait: std::time::Duration, done: u64) -> u
     let (m, cv) = shared();
     let mut s = m.lock().unwrap_or_else(|p| p.into_inner());
     if done > s.done {
+        crate::lat::ev("rmdone", done, 0);
         s.done = done;
         let gone: Vec<u64> = s.taken.range(..=done).copied().collect();
         for g in gone {
@@ -266,6 +270,7 @@ pub fn take_released(out: &mut [u64], wait: std::time::Duration, done: u64) -> u
     }
     for &seq in &out[..n] {
         s.taken.insert(seq);
+        crate::lat::ev("rmtake", seq, n as u64);
     }
     n
 }

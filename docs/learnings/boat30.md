@@ -20,7 +20,37 @@ and reported apart (maintainer rule). Goal runs need both caches warm (vkback st
 - **flatimpl's GPU cost on the boat:** GPU busy per frame 29.3 (r1, before flatimpl) against 29.6 / 31.0 / 29.7 ms (b2
   runs after): no flatimpl GPU cost separable from the run spread. *Measured.*
 
+- **After C2 (boat30-3, b3-c2, greenfield/boat30-3 0e4c7470b):** 22.68 fps; mean 44.1, p99 177.6, max 391 ms; 68.8 %
+  of frames over 33.3 ms. Against b3-warm (main 8e3ffc57b, warm but not MEASURE): 21.99 fps, p99 186.3, max 586.
+  Remap mapping work 22.5 -> 15.8 s; the rest is GPU sparse binds (below). *Measured, one run each.*
+
 ## Findings
+
+- **Every page-mapping copy destination is in the title's GPU-only view space** (console protection 0x801, no CPU
+  access on the console): b3-warm census (viewspace.rs "copy destination pages"): gpu-only 349,280 pages, unmapped
+  326,078, cached/write-combined/both/unknown 0. So the CPU view of a copy destination is never needed by a correct
+  title. *Solid* (census over the whole boat run).
+- **Writers that can reach a GPU-only page** (from the source, boat30-3 writer list): only our emulation of GPU/DMA
+  writes: DirectStorage address destinations (raw pread and decoded copy, dstorage.rs `into_destination`) and the
+  fence thread's GPU timestamps (victory-gpu queue.rs `Written::write`). DirectStorage page destinations already
+  wrote through the pool window. CPU-side writers (title code, ReadFile/fread, XG copy_into, clzero emulation,
+  xasync/dsp/apu outputs) cannot target 0x801 on the console either. Readers: vkback `peek_small` (GPU wait values).
+  *Solid* (code read).
+- **C2 = GPU-only view spaces get no CPU view** (decided with the maintainer instead of lazy views on fault): a pool
+  view in a 0x800 space is umem's GPU binding alone (`pool_view_gpu_only`, OP_POOL_VIEW a5 bit 1), no Wine call, no
+  umem mmap/map_none; `xmem::write_title` is the one entry point for the emulated GPU/DMA writes (pool window);
+  umem `read_backing` serves vkback's wait-value reads; a title CPU touch faults (crash reporter, loud); a kernel read
+  into such a page is a rule-32 line (files.rs). The guards count GPU-only blocks read-only without VirtualProtect
+  (watch/gpuonly.rs), so CPU aliases of their pages stay covered. XMemVirtualQuery answers such pages as the
+  committed read-write region they were. b3-c2: umem mmap 650k -> 296k, map_none 511k -> 181k over the run; backing
+  reads 0, unreadable wait values 0. *Measured, one run.*
+- **What the remap's mapping work is now: GPU sparse binds.** vkQueueBindSparse 37.4 s summed over 97.5k flushes
+  (~0.38 ms each) in b3-c2 (b3-warm 40.5 s over 115k). Next lever for the remap wait: fewer VA operations
+  (UMEM_LAZY_UNBIND pairs an unbind with the rebind, bigger merged flushes), and the submission-thread queue in
+  front of the release (17.2 s in b3-c2, 15.4 s in b3-warm). *Measured, one run each.*
+- **C2 gates and the zeroing lead:** boat and prison picture gates PASS (b3-gate-boat, b3-gate-prison); the null buffer
+  views at the title-crash addresses (0x801 placeholder) 23.8 per 1,000 presents against main's 19.1 and 28.0 (ds-p2-base,
+  ds-g1-prison): not worse. *Measured.*
 
 - **The recorder's cost is negligible by its parts** (tools.md): frec line ~12 ms a run, own time 2.8 ns a label, perf
   500 Hz < 1 % (synthetic), schedsamp 3.4 % of a core in its own process. boat30-r1's 24.0 fps against bt-f's 25.7 is
@@ -53,7 +83,8 @@ and reported apart (maintainer rule). Goal runs need both caches warm (vkback st
 
 ## Next
 
-1. C2 lazy CPU views (conditions above), then the release latency on the submission thread (12.8 s of remap time).
+1. *Done (boat30-3):* C2 as GPU-only views without CPU view. Next for the remap wait: the sparse binds
+   (vkQueueBindSparse ~0.38 ms a flush) and the submission thread's queue in front of the release (17.2 s).
 2. The multi-second title absences: triggered stack dump of the presenting thread.
 3. C3 slot/descriptor caching (index slots ~11 ms a frame, ~11k "not a view" slots re-resolved per present).
 4. Texture refills (fill prepare 10 s over slow frames in b2-b3): the refill loop of cpu-perf-1.

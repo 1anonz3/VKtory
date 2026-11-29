@@ -17,7 +17,7 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_COMMITMENT_LIMIT, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_EXTENDED_PARAMETER,
+    CreateFileMappingW, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_EXTENDED_PARAMETER, MEM_PRIVATE,
     MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
     MEM_RESERVE_PLACEHOLDER, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile3,
     MemExtendedParameterAddressRequirements, PAGE_NOACCESS, PAGE_READWRITE, SEC_COMMIT,
@@ -309,6 +309,24 @@ pub extern "system" fn XMemVirtualQuery(
             return 0;
         }
         let info = &mut *out;
+        // A GPU-only pool view has no host mapping, only Wine's placeholder ([`gpu_only_space`]): told as
+        // the committed read-write region it was while every view was CPU-mapped (`show_pool`), so the
+        // title's queries (its BVH builder asks for graphics memory) see what they saw before boat30-3.
+        let at = address as usize;
+        if gpu_only_space(at, 1) {
+            let physical = physical();
+            let view = physical.views.range(..=at).next_back().filter(|(b, (size, s))| at < *b + size && s.section.pool.is_some());
+            if let Some((&b, &(size, _))) = view {
+                let page = at / PAGE * PAGE;
+                info.host.BaseAddress = page as *mut c_void;
+                info.host.AllocationBase = b as *mut c_void;
+                info.host.AllocationProtect = PAGE_READWRITE;
+                info.host.RegionSize = b + size - page;
+                info.host.State = MEM_COMMIT;
+                info.host.Protect = PAGE_READWRITE;
+                info.host.Type = MEM_PRIVATE;
+            }
+        }
         info.flags = if info.host.State == MEM_COMMIT {
             GRAPHICS
         } else {
@@ -1719,6 +1737,9 @@ pub fn refused_counts() -> [u64; 2] {
 pub fn map_aliases(ranges: &[(u64, u64, u64)]) -> bool {
     let _costed = Costed::begin(None);
     lift_thread();
+    for &(to, from, len) in ranges {
+        super::viewspace::copy_destination(to as usize, len.div_ceil(PAGE as u64), from == 0);
+    }
     if side_by_side() <= 1 {
         return ranges.iter().all(|&(to, from, len)| map_alias(to, from, len));
     }
@@ -1979,7 +2000,9 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
             continue;
         }
         op.own = physical.holes.remove(&op.at) == Some(PAGE) && lean();
-        if op.slice.is_some() && !op.own {
+        // A GPU-only pool view makes no Wine call ([`show_pool`]): nothing to cut out of the placeholder.
+        let gpu_only = op.slice.as_ref().is_some_and(|s| s.section.pool.is_some()) && gpu_only_space(op.at, PAGE);
+        if op.slice.is_some() && !op.own && !gpu_only {
             // Cut out of a larger placeholder here, not side by side: a
             // thread that maps a piece while others cut the same one can
             // fail.
@@ -2216,6 +2239,17 @@ fn show(base: usize, len: usize, slice: &Slice, own: bool) -> bool {
 /// The placeholder becomes a private commit, no access until umem's pages are
 /// there, then read-write (a fault in between waits for the change).
 fn show_pool(base: usize, len: usize, offset: u64) -> bool {
+    if gpu_only_space(base, len) {
+        // A view in a GPU-only space: the GPU's mapping alone ([`gpu_only_space`]). No Wine call: the
+        // placeholder stays as it is, and no CPU mapping is made.
+        super::viewspace::shown(base, len, offset);
+        if !super::umem::pool_show_gpu_only(offset, len, base) {
+            tracing::warn!(address = format_args!("{base:#x}"), len, "pool pages not shown (GPU-only view)");
+            return false;
+        }
+        victory_gpu::title_gpu_only_mapped(base, len, true);
+        return true;
+    }
     // SAFETY: splits the placeholder around the range (failing harmlessly
     // when the range is the whole placeholder), then replaces it; both act
     // only on placeholders.
@@ -2260,6 +2294,13 @@ fn show_pool(base: usize, len: usize, offset: u64) -> bool {
 /// Takes the view at `at` (`len` bytes) away, back to a placeholder: a view
 /// of a section, or pool pages ([`show_pool`]), umem's first.
 fn hide(at: usize, len: usize, pool: bool) -> bool {
+    if pool && gpu_only_space(at, len) {
+        // A GPU-only view ([`show_pool`]): only umem's GPU mapping goes; Wine's placeholder was never touched.
+        victory_gpu::title_gpu_only_mapped(at, len, false);
+        super::viewspace::hidden(at, len);
+        super::umem::pool_hide(at, len);
+        return true;
+    }
     if pool {
         victory_gpu::title_umem_mapped(at, len, false);
         super::viewspace::hidden(at, len);
@@ -2272,6 +2313,64 @@ fn hide(at: usize, len: usize, pool: bool) -> bool {
         UnmapViewOfFile2(GetCurrentProcess(), MEMORY_MAPPED_VIEW_ADDRESS { Value: at as *mut c_void }, MEM_PRESERVE_PLACEHOLDER)
     };
     gone != 0
+}
+
+/// Whether `[base, base + len)` lies in one of the title's GPU-only view spaces (console protection 0x800:
+/// the console's CPU has no access there, viewspace.rs). A pool view there gets the GPU's mapping alone
+/// ([`show_pool`]): no CPU mapping, no Wine call. boat30-3 measured every page-mapping copy destination of
+/// the boat cutscenes in such a space (349,280 pages, none elsewhere) and each CPU view cost five host
+/// calls under the process's address-space lock (learnings boat30.md). What can still reach such a page:
+/// - the title's CPU code: it faults on the console too; here the access faults on the placeholder and
+///   goes to the crash reporter (rule 32: loud, never mapped);
+/// - our emulation of GPU and DMA writes (DirectStorage address destinations, the GPU's timestamp
+///   writes): through [`write_title`], the one entry point, which writes through the pool window;
+/// - our CPU reads of GPU wait values (vkback `peek_small`): from umem's backing (`read_backing`);
+/// - kernel writes the title asks for (ReadFile into such a page): refused by the kernel, as on the
+///   console; files.rs names them (rule 32).
+/// A range across two spaces is not GPU-only (title reservations do not overlap).
+pub(crate) fn gpu_only_space(base: usize, len: usize) -> bool {
+    use super::viewspace::{GPU_ONLY, class_at};
+    len != 0 && class_at(base) == GPU_ONLY && class_at(base + len - 1) == GPU_ONLY
+}
+
+/// Whether any of `[at, at + len)` is in a GPU-only view space (either end: reservations do not overlap,
+/// so a range reaching into one has an end in it).
+pub(crate) fn gpu_only_touched(at: usize, len: usize) -> bool {
+    use super::viewspace::{GPU_ONLY, class_at};
+    len != 0 && (class_at(at) == GPU_ONLY || class_at(at + len - 1) == GPU_ONLY)
+}
+
+/// The one entry point for our writes of title memory that emulate a GPU or DMA write (DirectStorage
+/// address destinations, the GPU's timestamps): writes `data` at title address `at`, through the pool
+/// window where the address shows a GPU-only pool view ([`gpu_only_space`], nothing mapped for the
+/// CPU), in place elsewhere. False if a GPU-only address shows no page (nothing written there).
+pub(crate) fn write_title(at: usize, data: &[u8]) -> bool {
+    let mut done = 0;
+    let mut ok = true;
+    while done < data.len() {
+        let a = at + done;
+        let n = (PAGE - a % PAGE).min(data.len() - done);
+        let target = if gpu_only_space(a, n) {
+            let slice = physical().slice_at(a).filter(|s| s.section.pool.is_some());
+            match slice.and_then(|s| s.section.window(s.index, 1)) {
+                Some(w) => Some(w + a % PAGE),
+                None => {
+                    crate::loud::fail("write into a GPU-only address that shows no pool page (not written)", || format!("at {a:#x}, {n} bytes"));
+                    ok = false;
+                    None
+                }
+            }
+        } else {
+            Some(a)
+        };
+        if let Some(t) = target {
+            // SAFETY: the pool window's committed bytes of that page, or a title address that is CPU-mapped
+            // (not GPU-only); the title's other uses race as on the console.
+            unsafe { std::ptr::copy_nonoverlapping(data[done..].as_ptr(), t as *mut u8, n) };
+        }
+        done += n;
+    }
+    ok
 }
 
 /// Commits the section pages a view shows (once per page, whichever view).
@@ -2531,6 +2630,27 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// boat30-3 (C2): the GPU-only test follows the title's reservation class (0x800 bit); `write_title`
+    /// writes in place outside GPU-only spaces, and refuses (loud, nothing written) a GPU-only address that
+    /// shows no pool page instead of touching an address with no CPU mapping.
+    #[test]
+    fn write_title_routes_by_view_space() {
+        // A GPU-only space nobody maps (never touched: an access there would fault).
+        let gpu = 0x7e00_0000_0000usize;
+        super::super::viewspace::reserved(gpu, 1 << 30, 0x801);
+        assert!(gpu_only_space(gpu, PAGE) && gpu_only_space(gpu + (1 << 30) - PAGE, PAGE));
+        assert!(!gpu_only_space(gpu + (1 << 30) - PAGE, 2 * PAGE), "a range leaving the space is not GPU-only");
+        assert!(gpu_only_touched(gpu - PAGE, 2 * PAGE));
+        assert!(!write_title(gpu + 8, &[1, 2, 3, 4]), "no pool page shown there: refused");
+        // Ordinary memory (no title reservation): written in place.
+        let mut buf = vec![0u8; 3 * PAGE];
+        let at = buf.as_mut_ptr() as usize;
+        assert!(!gpu_only_touched(at, buf.len()));
+        let data: Vec<u8> = (0..PAGE + 100).map(|i| i as u8).collect();
+        assert!(write_title(at + 50, &data));
+        assert_eq!(&buf[50..50 + data.len()], &data[..]);
+    }
 
     fn query(address: *const c_void) -> BasicInformation {
         // SAFETY: plain data; zero is a valid value.

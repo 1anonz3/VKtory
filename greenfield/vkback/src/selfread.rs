@@ -153,7 +153,25 @@ fn read_self_inner(addr: u64, out: &mut [u8]) -> bool {
 /// copy (EFAULT, never a signal) and, unlike `process_vm_readv`, works on umem's PFN mappings. For
 /// small reads only: from VRAM it is slow per byte, which does not matter for 8.
 pub fn peek_small(addr: u64, out: &mut [u8]) -> bool {
-    measured(&PEEK_SMALL, || peek_small_inner(addr, out))
+    measured(&PEEK_SMALL, || peek_small_inner(addr, out) || peek_backing(addr, out))
+}
+
+/// Reads through umem's backing ([`peek_small`] after the plain read failed): a GPU-only view (umem
+/// `pool_view_gpu_only`, the title's 0x800 view spaces) has no CPU mapping, yet the GPU writes values
+/// there that vkback waits on. Counted ([`backing_reads`]).
+fn peek_backing(addr: u64, out: &mut [u8]) -> bool {
+    let ok = UMEM.get().is_some_and(|m| m.read_backing(addr as usize, out).is_ok());
+    if ok {
+        BACKING_READS.fetch_add(1, Relaxed);
+    }
+    ok
+}
+
+static BACKING_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Small reads served from umem's backing so far ([`peek_backing`]).
+pub fn backing_reads() -> u64 {
+    BACKING_READS.load(Relaxed)
 }
 
 fn peek_small_inner(addr: u64, out: &mut [u8]) -> bool {
@@ -221,6 +239,33 @@ impl Drop for Peeker {
 #[cfg(test)]
 mod tests {
     use super::peek_small;
+
+    /// boat30-3 (C2): a GPU wait value in a GPU-only view (nothing mapped for the CPU there) is read through
+    /// umem's backing, with its real value, not taken as unreadable ("met"). Needs the GPU (umem's device):
+    /// `cargo test -p vkback --lib -- --ignored gpu_only`.
+    #[test]
+    #[ignore = "needs the GPU (umem device)"]
+    fn gpu_only_wait_value_is_read_through_umem() {
+        let cfg = umem::Config { chunk_size: 16 << 20, ..Default::default() };
+        let mem = std::sync::Arc::new(umem::Memory::new(cfg).expect("umem"));
+        let w = umem::reserve(Some(0x2a00_0000_0000), 256 << 20).expect("reserve");
+        let pool = mem.create_pool(umem::Kind::GttCached, 64 << 20, 4 << 20).unwrap();
+        let (cpu, gpu) = (w, w + (128 << 20));
+        mem.pool_view(pool, 0, 64 << 10, cpu).unwrap();
+        mem.pool_view_gpu_only(pool, 0, 64 << 10, gpu, None).unwrap();
+        // The value as the GPU (or another view) left it in the page.
+        unsafe { ((cpu + 256) as *mut u64).write_volatile(0x0123_4567_89ab_cdef) };
+        let _ = super::UMEM.set(mem.clone());
+        let mut raw = [0u8; 8];
+        assert!(peek_small((gpu + 256) as u64, &mut raw), "a GPU-only wait value must be readable");
+        assert_eq!(u64::from_le_bytes(raw), 0x0123_4567_89ab_cdef);
+        assert!(super::backing_reads() >= 1);
+        // Nothing of umem's there: still unreadable (the caller's rule-32 path).
+        assert!(!peek_small((gpu + (64 << 10)) as u64, &mut raw));
+        mem.unview(gpu, 64 << 10).unwrap();
+        mem.unview(cpu, 64 << 10).unwrap();
+        mem.destroy_pool(pool).unwrap();
+    }
 
     /// A range readable only at its start is written into the pipe in part; those bytes must not
     /// stay there (they filled the pipe, and every later peek of the run failed).

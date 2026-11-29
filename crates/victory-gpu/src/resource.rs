@@ -600,6 +600,21 @@ pub(crate) fn many_page_mapper() -> Option<ManyPageMapper> {
     MANY_PAGE_MAPPER.get().copied()
 }
 
+/// The runtime's writer of title memory for our emulation of GPU-side writes (victory-hle xmem
+/// `write_title`): bytes `data` at title address `at`, through umem's pool window where the address
+/// shows a GPU-only view (nothing mapped for the CPU there), in place elsewhere. False: not written.
+pub type TitleWriter = fn(usize, &[u8]) -> bool;
+
+static TITLE_WRITER: std::sync::OnceLock<TitleWriter> = std::sync::OnceLock::new();
+
+pub fn use_title_writer(writer: TitleWriter) {
+    let _ = TITLE_WRITER.set(writer);
+}
+
+pub(crate) fn title_writer() -> Option<TitleWriter> {
+    TITLE_WRITER.get().copied()
+}
+
 pub(crate) fn page_mapper() -> Option<PageMapper> {
     PAGE_MAPPER.get().copied()
 }

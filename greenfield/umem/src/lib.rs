@@ -263,7 +263,10 @@ struct PoolState { block: u64, kind: Kind, size: u64, chunk_size: u64, backing: 
 
 /// `run`: bytes from the mapping's start that stay one GPU range (it and the mappings that follow at
 /// the following CPU addresses and chunk offsets); the lookup record holds a copy (`RecordData::run`).
-struct Mapping { len: u64, block: u64, recs: Vec<(u32, u64, u64)>, chunk: u32, chunk_off: u64, run: u64 }
+/// `cpu`: the range is mapped for the CPU too (`map_fd` at its title address); false: a GPU-only view
+/// ([`Memory::pool_view_gpu_only`]), bound on the GPU with nothing mapped for the CPU (the caller's
+/// reservation stays as it was).
+struct Mapping { len: u64, block: u64, recs: Vec<(u32, u64, u64)>, chunk: u32, chunk_off: u64, run: u64, cpu: bool }
 
 /// `UMEM_LAZY_UNBIND`: a title range unviewed but still bound on the GPU (`State::stale`, by start).
 #[derive(Clone)]
@@ -943,7 +946,7 @@ impl Memory {
     }
 
     /// Enter a mapping into the lookup (and queue its bind).
-    fn insert_mapping(&self, st: &mut State, start: usize, len: u64, block: u64, chunk: u32, chunk_off: u64, bind: bool) -> Result<()> {
+    fn insert_mapping(&self, st: &mut State, start: usize, len: u64, block: u64, chunk: u32, chunk_off: u64, bind: bool, cpu: bool) -> Result<()> {
         let _t = crate::span!("book insert_mapping");
         let mut recs = Vec::new();
         // The run goes on into the mapping that follows if it is the chunk's next bytes (a run is always committed
@@ -972,7 +975,7 @@ impl Memory {
             let _q = crate::span!("book queue_bind");
             self.queue_bind(st, start, len, mem, chunk_off)?;
         }
-        st.maps.insert(start, Mapping { len, block, recs, chunk, chunk_off, run });
+        st.maps.insert(start, Mapping { len, block, recs, chunk, chunk_off, run, cpu });
         st.stats.maps_entered += 1;
         self.set_runs_before(st, start);
         st.blocks.get_mut(&block).unwrap().mappings.insert(start);
@@ -981,8 +984,9 @@ impl Memory {
     }
 
     /// Remove every mapping part inside [s, e) from the bookkeeping. Returns
-    /// the removed pieces (to be replaced by reservations in the kernel).
-    fn carve(&self, st: &mut State, s: usize, e: usize, unbind: bool) -> Result<Vec<(usize, u64)>> {
+    /// the removed pieces, each with whether it is mapped for the CPU (those are replaced by
+    /// reservations in the kernel; a GPU-only piece has nothing mapped to replace).
+    fn carve(&self, st: &mut State, s: usize, e: usize, unbind: bool) -> Result<Vec<(usize, u64, bool)>> {
         let _t = crate::span!("book carve");
         let hits: Vec<usize> = st.maps.range(..e).rev()
             .take_while(|(&ms, m)| ms + m.len as usize > s).map(|(&ms, _)| ms).collect();
@@ -992,7 +996,7 @@ impl Memory {
             { let _l = crate::span!("book lookup remove"); for &(r, rs, rl) in &m.recs { self.lookup.remove(r, rs, rl); } }
             st.blocks.get_mut(&m.block).unwrap().mappings.remove(&ms);
             let me = ms + m.len as usize;
-            removed.push((ms.max(s), (me.min(e) - ms.max(s)) as u64));
+            removed.push((ms.max(s), (me.min(e) - ms.max(s)) as u64, m.cpu));
             crate::timeline::unmapped(ms.max(s) as u64, (me.min(e) - ms.max(s)) as u64);
             if unbind {
                 let (from, to) = (ms.max(s), me.min(e));
@@ -1001,7 +1005,8 @@ impl Memory {
                     // chunk range is freed, or replaced by a bind. The CPU view is still mapped here (the
                     // caller unmaps it after the carve): a sampled range's bytes are hashed now.
                     st.stale_count += 1;
-                    let sample = (st.stale_count % STALE_SAMPLE == 0).then(|| unsafe { content_hash(from as *const u8, to - from) });
+                    // (A GPU-only piece has no CPU view to hash: never sampled.)
+                    let sample = (m.cpu && st.stale_count % STALE_SAMPLE == 0).then(|| unsafe { content_hash(from as *const u8, to - from) });
                     let made = std::time::Instant::now();
                     st.stale.insert(from, Stale { end: to, chunk: m.chunk, chunk_off: m.chunk_off + (from - ms) as u64, made, sample });
                     st.stale_age.push_back((made, from));
@@ -1012,10 +1017,10 @@ impl Memory {
                 }
             }
             if ms < s {
-                self.insert_mapping(st, ms, (s - ms) as u64, m.block, m.chunk, m.chunk_off, false)?;
+                self.insert_mapping(st, ms, (s - ms) as u64, m.block, m.chunk, m.chunk_off, false, m.cpu)?;
             }
             if me > e {
-                self.insert_mapping(st, e, (me - e) as u64, m.block, m.chunk, m.chunk_off + (e - ms) as u64, false)?;
+                self.insert_mapping(st, e, (me - e) as u64, m.block, m.chunk, m.chunk_off + (e - ms) as u64, false, m.cpu)?;
             }
         }
         // The mappings before `s` ran into what is gone.

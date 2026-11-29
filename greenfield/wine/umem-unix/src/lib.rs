@@ -202,12 +202,18 @@ extern "C" fn pool_create(args: *mut c_void) -> i32 {
 }
 extern "C" fn pool_view(args: *mut c_void) -> i32 {
     // a[4]: 0 = the pool's kind for chunks this view backs, else kind code + 1 (`pool_view_as`).
-    // a[5] bit 0: the caller's own window, not a title address (`host_range`).
+    // a[5] bit 0: the caller's own window, not a title address (`host_range`); bit 1: GPU-only (`POOL_VIEW_GPU_ONLY`).
     entry(args, |c, m| {
         if c.a[5] & 1 != 0 {
             m.host_range(c.a[3] as usize, c.a[2]);
         }
-        m.pool_view_as(Pool(c.a[0]), c.a[1], c.a[2], c.a[3] as usize, c.a[4].checked_sub(1).and_then(kind_of)).map_or_else(fail, |_| 0)
+        let want = c.a[4].checked_sub(1).and_then(kind_of);
+        let r = if c.a[5] & POOL_VIEW_GPU_ONLY != 0 {
+            m.pool_view_gpu_only(Pool(c.a[0]), c.a[1], c.a[2], c.a[3] as usize, want)
+        } else {
+            m.pool_view_as(Pool(c.a[0]), c.a[1], c.a[2], c.a[3] as usize, want)
+        };
+        r.map_or_else(fail, |_| 0)
     })
 }
 extern "C" fn pool_release(args: *mut c_void) -> i32 {

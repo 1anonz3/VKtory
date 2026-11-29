@@ -75,6 +75,17 @@ fn class_in(spaces: &BTreeMap<usize, (usize, u8)>, at: usize) -> u8 {
     }
 }
 
+/// Destination pages of page-mapping copies (xmem `map_aliases`) per class bit of the space they land in
+/// (CPU_CACHED, GPU_ONLY, WRITE_COMBINED, BOTH_CACHED, UNKNOWN), and unmapped ones (index 5). Diagnostic for C2
+/// (boat30-3, lazy CPU views): a copy destination in a space the console's CPU cannot reach needs no CPU view.
+static COPY_DEST: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::atomic::AtomicU64::new(0) }; 6];
+
+/// A page-mapping copy changes `pages` 64 KiB pages from `at` on (`unmap`: to no page).
+pub(crate) fn copy_destination(at: usize, pages: u64, unmap: bool) {
+    let i = if unmap { 5 } else { class_at(at).trailing_zeros() as usize };
+    COPY_DEST[i].fetch_add(pages, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The class of the view space holding `at` (UNKNOWN: none of the title's reservations).
 pub(crate) fn class_at(at: usize) -> u8 {
     class_in(&state().spaces, at)
@@ -242,7 +253,12 @@ pub(crate) fn line() -> String {
     }
     let hle = hle.iter().map(|((a, b), by)| format!("alloc {} MB {}: {}", s.allocations.get(a).map_or(0, |l| l >> 20), class_name(*b), by >> 20)).collect::<Vec<_>>().join(", ");
     let probe = if super::cpuprobe::on() { format!(" || CPU probe: {}", probe_line(&s)) } else { String::new() };
-    format!("ever shown: {ever} || shown now: {now} || written by our HLE (MB): {hle}{probe}")
+    let dest: Vec<String> = ["cpu", "gpu", "wc", "both", "?", "unmapped"]
+        .iter()
+        .zip(&COPY_DEST)
+        .map(|(n, c)| format!("{n} {}", c.load(std::sync::atomic::Ordering::Relaxed)))
+        .collect();
+    format!("ever shown: {ever} || shown now: {now} || written by our HLE (MB): {hle} || copy destination pages: {}{probe}", dest.join(", "))
 }
 
 #[cfg(test)]

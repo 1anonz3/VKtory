@@ -101,10 +101,13 @@ impl Memory {
         self.idle.notify_all();
     }
 
-    /// Step 3 of the unmapping operations: replace the removed pieces by reservations, then drop the claim.
-    fn finish_unmap(&self, removed: &[(usize, u64)], c: Claim) {
-        for &(a, l) in removed {
-            unsafe { map_none(a, l) };
+    /// Step 3 of the unmapping operations: replace the removed pieces mapped for the CPU by reservations
+    /// (a GPU-only piece has nothing mapped), then drop the claim.
+    fn finish_unmap(&self, removed: &[(usize, u64, bool)], c: Claim) {
+        for &(a, l, cpu) in removed {
+            if cpu {
+                unsafe { map_none(a, l) };
+            }
         }
         let mut st = self.lock_state();
         self.unclaim(&mut st, c);
@@ -182,7 +185,7 @@ impl Memory {
         st.blocks.insert(id, BlockState { kind: kind_got, extents: Vec::new(), mappings: BTreeSet::new() });
         let mut out = Vec::new();
         for x in &extents {
-            self.insert_mapping(&mut st, addr + x.block_off as usize, x.len, id, x.chunk, x.chunk_off, true)?;
+            self.insert_mapping(&mut st, addr + x.block_off as usize, x.len, id, x.chunk, x.chunk_off, true, true)?;
             let c = &st.chunks[&x.chunk];
             let (memory, memory_offset) = (c.memory, x.chunk_off);
             let t = (addr + x.block_off as usize) as u64;
@@ -195,11 +198,12 @@ impl Memory {
     }
 
     /// Step 2 and 3 of the mapping operations: mmap each piece `(dst, len, chunk, chunk_off, fd)`
-    /// read-write, then enter the ones mapped (in order, up to the first failure) and drop the claim.
-    fn map_pieces(&self, block: u64, pieces: &[(usize, u64, u32, u64, i32)], claim: Claim, pool: bool) -> Result<()> {
+    /// read-write (`cpu`; a GPU-only view maps nothing), then enter the ones mapped (in order, up to the
+    /// first failure) and drop the claim.
+    fn map_pieces(&self, block: u64, pieces: &[(usize, u64, u32, u64, i32)], claim: Claim, pool: bool, cpu: bool) -> Result<()> {
         let mut res = Ok(());
-        let mut mapped = 0;
-        for &(dst, len, _, chunk_off, fd) in pieces {
+        let mut mapped = if cpu { 0 } else { pieces.len() };
+        for &(dst, len, _, chunk_off, fd) in pieces.iter().take_while(|_| cpu) {
             if let Err(e) = unsafe { map_fd(fd, chunk_off, len, dst, libc::PROT_READ | libc::PROT_WRITE) } {
                 res = Err(e);
                 break;
@@ -210,8 +214,13 @@ impl Memory {
         let _held = if pool { crate::span!("held pool_view") } else { crate::span!("held view") };
         self.unclaim(&mut st, claim);
         for &(dst, len, chunk, chunk_off, _) in &pieces[..mapped] {
-            self.carve(&mut st, dst, dst + len as usize, false)?;
-            self.insert_mapping(&mut st, dst, len, block, chunk, chunk_off, true)?;
+            // A CPU view replaced by a GPU-only one leaves its old CPU mapping behind; the callers unview
+            // first (victory-hle xmem `hide`), so that is our own bookkeeping gone wrong (rule 32).
+            let old = self.carve(&mut st, dst, dst + len as usize, false)?;
+            if !cpu && old.iter().any(|r| r.2) {
+                crate::loud::fail("umem: GPU-only view over a CPU-mapped range (its CPU mapping stays)", || format!("{dst:#x}+{len:#x}"));
+            }
+            self.insert_mapping(&mut st, dst, len, block, chunk, chunk_off, true, cpu)?;
         }
         res
     }
@@ -241,7 +250,7 @@ impl Memory {
         let claim = st.claim(vec![(at, at + len as usize)], pieces.iter().map(|p| p.2).collect());
         drop(held);
         drop(st);
-        self.map_pieces(block.id, &pieces, claim, false)
+        self.map_pieces(block.id, &pieces, claim, false, true)
     }
 
     /// Drop our mappings in `[at, at+len)`; the range stays reserved (PROT_NONE).
@@ -265,13 +274,13 @@ impl Memory {
 
     /// Carves every mapping of `chunks` (queueing their unbinds) and claims the removed ranges; the
     /// caller frees the chunks next, still under the lock, and calls `finish_unmap` after it.
-    fn carve_chunks(&self, st: &mut State, chunks: &[u32]) -> Result<(Vec<(usize, u64)>, Claim)> {
+    fn carve_chunks(&self, st: &mut State, chunks: &[u32]) -> Result<(Vec<(usize, u64, bool)>, Claim)> {
         let hits: Vec<(usize, u64)> = st.maps.iter().filter(|(_, m)| chunks.contains(&m.chunk)).map(|(&s, m)| (s, m.len)).collect();
         let mut removed = vec![];
         for (s, l) in hits {
             removed.extend(self.carve(st, s, s + l as usize, true)?);
         }
-        let claim = st.claim(removed.iter().map(|&(a, l)| (a, a + l as usize)).collect(), vec![]);
+        let claim = st.claim(removed.iter().map(|&(a, l, _)| (a, a + l as usize)).collect(), vec![]);
         Ok((removed, claim))
     }
 
@@ -291,7 +300,7 @@ impl Memory {
                 removed.extend(self.carve(&mut st, s, s + len as usize, true)?);
             }
         }
-        let claim = st.claim(removed.iter().map(|&(a, l)| (a, a + l as usize)).collect(), vec![]);
+        let claim = st.claim(removed.iter().map(|&(a, l, _)| (a, a + l as usize)).collect(), vec![]);
         let bs = st.blocks.remove(&block.id).unwrap();
         for x in bs.extents {
             self.used[bs.kind.index()].fetch_sub(x.len, Relaxed);
@@ -311,8 +320,9 @@ impl Memory {
         let st = self.lock_state();
         let mut st = self.wait_for(st, |st| st.range_free(s, e));
         let held = crate::span!("held protect");
+        // (A GPU-only view has no CPU mapping to protect: an mprotect there would change the caller's reservation.)
         let parts: Vec<(usize, usize)> = st.maps.range(..e).rev().take_while(|(&ms, m)| ms + m.len as usize > s)
-            .map(|(&ms, m)| (ms.max(s), (ms + m.len as usize).min(e))).collect();
+            .filter(|(_, m)| m.cpu).map(|(&ms, m)| (ms.max(s), (ms + m.len as usize).min(e))).collect();
         let claim = st.claim(vec![(s, e)], vec![]);
         drop(held);
         drop(st);
@@ -327,6 +337,39 @@ impl Memory {
         let mut st = self.lock_state();
         self.unclaim(&mut st, claim);
         res
+    }
+
+    /// Reads `out.len()` bytes at title address `at` from the memory behind umem's mappings, whether the
+    /// range is mapped for the CPU or not (a GPU-only view, [`Self::pool_view_gpu_only`], has no CPU
+    /// mapping). Each piece through a temporary read-only mapping of its chunk, under the state lock: for
+    /// the few reads where reading the address itself failed (vkback selfread.rs `peek_small`, GPU wait
+    /// values the GPU writes into GPU-only pages). Err if any byte is not in one of umem's mappings.
+    pub fn read_backing(&self, at: usize, out: &mut [u8]) -> Result<()> {
+        let st = self.lock_state();
+        let mut done = 0;
+        while done < out.len() {
+            let a = at + done;
+            let Some((&ms, m)) = st.maps.range(..=a).next_back().filter(|(&ms, m)| a < ms + m.len as usize) else {
+                return Err(Error::Invalid("read_backing: address not in a umem mapping"));
+            };
+            let n = (out.len() - done).min(ms + m.len as usize - a);
+            let off = m.chunk_off + (a - ms) as u64;
+            let (base, pre) = (off / PAGE * PAGE, (off % PAGE) as usize);
+            let fd = st.chunks[&m.chunk].fd;
+            let _t = crate::span!("sys read_backing");
+            // SAFETY: a fresh read-only mapping of our own chunk, unmapped below.
+            let p = unsafe { libc::mmap(std::ptr::null_mut(), n + pre, libc::PROT_READ, libc::MAP_SHARED, fd, base as libc::off_t) };
+            if p == libc::MAP_FAILED {
+                return Err(os_err());
+            }
+            // SAFETY: `n` bytes from `pre` on lie in the mapping just made.
+            unsafe {
+                std::ptr::copy_nonoverlapping((p as *const u8).add(pre), out.as_mut_ptr().add(done), n);
+                libc::munmap(p, n + pre);
+            }
+            done += n;
+        }
+        Ok(())
     }
 
     /// A physical page pool of `size` bytes of `kind`, backed on demand in
@@ -358,11 +401,25 @@ impl Memory {
         self.pool_view_as(pool, offset, len, at, None)
     }
 
+    /// [`Self::pool_view_as`] for the GPU alone: the range is bound in the title window, nothing is
+    /// mapped for the CPU (whatever reservation the caller has there stays). For views in the title's
+    /// GPU-only view spaces (console protection 0x800: no CPU access on the console either, victory-hle
+    /// viewspace.rs): each CPU view was an mmap now and a map_none at its unview, ~5-15k a second in the
+    /// boat stream-in (boat30-3). Our own writers reach such pages through the pool window; a CPU read
+    /// of one goes through [`Self::read_backing`].
+    pub fn pool_view_gpu_only(&self, pool: Pool, offset: u64, len: u64, at: usize, want: Option<Kind>) -> Result<()> {
+        self.pool_view_with(pool, offset, len, at, want, false)
+    }
+
     /// [`Self::pool_view`], with the kind for the chunks this view backs (`None`: the pool's kind). The caller
     /// knows how the title reaches the pages through this view (victory-hle viewspace.rs: a GPU-only or
     /// write-combined view space asks for VRAM, a cached CPU one for GTT cached); a chunk keeps the kind it
     /// was first backed in. VRAM spills to GTT write-combined when full, as for the pool's own kind.
     pub fn pool_view_as(&self, pool: Pool, offset: u64, len: u64, at: usize, want: Option<Kind>) -> Result<()> {
+        self.pool_view_with(pool, offset, len, at, want, true)
+    }
+
+    fn pool_view_with(&self, pool: Pool, offset: u64, len: u64, at: usize, want: Option<Kind>, cpu: bool) -> Result<()> {
         let _send = self.send_after(); // binds this prepared go out after the lock (binds.rs `send`)
         Self::check_range(at, len)?;
         // Chunks made outside the lock for this view: (pool chunk index, objects, kind got).
@@ -414,7 +471,7 @@ impl Memory {
             let claim = st.claim(vec![(at, at + len as usize)], pieces.iter().map(|p| p.2).collect());
             drop(held);
             drop(st);
-            break self.map_pieces(block, &pieces, claim, true);
+            break self.map_pieces(block, &pieces, claim, true, cpu);
         };
         // Chunks left over from a failed attempt: never booked.
         for (_, raw, _) in made {
