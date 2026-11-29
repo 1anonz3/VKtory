@@ -12,6 +12,25 @@ console's system libraries, and a renderer that executes the title's GPU work on
 repository holds no game files, shaders, captures, saves or data tables (see
 [docs/asset-policy.md](docs/asset-policy.md)).
 
+## ⚠️ Expectations: read this first
+
+**VKtory is a work in progress for developers. It is not ready to play.**
+
+- **Not 30 fps yet.** The title targets 30 fps. On the reference system (RX 9070 XT) the reference scenes run at
+  roughly 22-23 fps, with long stalls and hitches while the world streams in. See
+  [docs/ROADMAP.md](docs/ROADMAP.md) for the current numbers.
+- **Not at console parity yet.** Lighting, ray tracing, LOD transitions and other effects still differ from the
+  console in places, some things are missing (e.g. headlights cast no light), and there are known visual bugs.
+  The list of known issues is in the roadmap.
+- **No builds are published.** There are no releases, binaries or installers, and there won't be until it is
+  ready. You build it yourself, and you need your own copy of the title.
+- **Expect crashes, black screens and breaking changes.** Interfaces, formats and scripts change without notice.
+- **Only one target system** (Linux + AMD RDNA4 with RADV, see [Target system](#target-system)). Other hardware
+  may not work at all.
+
+If you want to help get it there, start with [CONTRIBUTING](#contributing) and
+[PHILOSOPHY.md](PHILOSOPHY.md). If you want to play the game, this is not for you yet.
+
 ## How it works
 
 | Part | Where | What it does |
