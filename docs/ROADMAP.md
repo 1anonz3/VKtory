@@ -23,8 +23,10 @@ Ground rules that apply to every item:
 | --- | --- | --- | --- |
 | Boat scene: world start with its cutscenes, every frame counted | **23.1** | mean 43.5 ms, p99 164 ms, max 382 ms | 2026-11-29, warm caches, one run; before the last change 20.9 fps, p50 34.3, p90 72.7, p99 194 ms |
 | Prison cell scene, steady state after its cutscenes | **22-23** (one slow run 19.4) | mean 42.7-45.1 ms, p90 58-61 ms | 2026-11-29, three interleaved runs |
+| House scene: free roam at the house/dock | not measured yet | | new reference scene, see "House scene: 30 fps" |
 
-- Goal: a stable 30 fps (every frame at or under 33.3 ms). Neither scene is there yet. In the boat run, about two
+- How to reach and run each scene: `docs/SCENES.md`.
+- Goal: a stable 30 fps (every frame at or under 33.3 ms). No scene is there yet. In the boat run, about two
   thirds of all frames were over 33.3 ms before the last change.
 - Where a frame goes in the prison cell: the GPU is busy ~35 ms a present and the renderer thread is on the CPU
   ~33-34 ms a present, so both must drop to reach 30 fps. In the boat run the slowest frames are the present
@@ -66,18 +68,24 @@ loss are open (see Stability).
 
 ## Performance
 
-Goal: a stable 30 fps in both reference scenes, every frame at or under 33.3 ms with warm caches. Frames that had
+Goal: a stable 30 fps in every reference scene (`docs/SCENES.md`), every frame at or under 33.3 ms with warm caches. Frames that had
 to translate or compile new shaders are exempt and reported separately.
 
-### Remaps during streaming: lazy CPU views (in progress)
+### House scene: 30 fps
+- **Goal:** every frame at or under 33.3 ms in the house scene (free roam), warm caches; steady state while standing
+  plus every frame of a short walk counted.
+- **Known:** not measured yet. Start with a baseline run and the frame flight recorder's ranking of the slowest
+  frames (`docs/tools.md`). The "black world after long sessions" report came from this area.
+- **Start:** `docs/SCENES.md`, `tools/frec/frames.py`, `docs/learnings/boat30.md` (method).
+
+### Remaps during streaming: GPU binds
 - **Goal:** the present no longer waits for page remaps in the streaming phase.
-- **Known:** in the boat run, presents waiting on the remapper cost 9.9 s over 420 slow frames, up to ~200 ms
-  each. A remap is mostly CPU mapping work: 5-15k map and 2-9k unmap calls a second, 0.15-0.25 ms each, ~240k
-  mappings in the process. Remap steps: about 2/3 is CPU view changes, 1/3 the submission thread's queue in front of
-  the release. Since the GPU reads title memory through one window, a CPU view is only needed where the title's CPU
-  touches the page: make CPU views lazy, with every non-faulting writer going through one entry point.
-- **Start:** `greenfield/umem/src/` (views, binds), `crates/victory-hle/src/modules/xmem.rs` (page mapping calls),
-  `crates/victory-gpu/src/maporder.rs`; `docs/learnings/boat30.md`, `docs/learnings/stream-spikes.md`.
+- **Known:** done so far: page-mapping copies into the title's GPU-only memory (no CPU access on the console) now
+  bind only on the GPU, with no host mapping (host mmap calls per boat run 650k -> 296k, mapping work 22.5 -> 15.8 s).
+  What is left is the GPU side: `vkQueueBindSparse` takes ~37 s summed over ~97k flushes (~0.38 ms each). Fewer,
+  larger merged bind flushes are the next lever.
+- **Start:** `greenfield/umem/src/` (binds, views), `crates/victory-hle/src/modules/xmem.rs`;
+  `docs/learnings/boat30.md`, `docs/learnings/stream-spikes.md`.
 
 ### Remap release behind the submission thread
 - **Goal:** a finished remap is released without waiting behind `vkQueueSubmit` and sparse-bind flushes.
