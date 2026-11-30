@@ -214,6 +214,9 @@ the platform layer, not emulation.
     parameters or root constant words, more than 8 render targets, ...): such input is broken and fails
     loudly (rule 9), with a message that says the path is missing on purpose and names the limit
     (vkback `listrec::beyond_d3d12`). Between two correct versions, prefer the one with fewer code paths.
+    This holds for existing code too: when you touch code that handles a case we never produce (a format,
+    flag or branch no caller can reach), remove that handling in the same change, so the impossible case
+    fails loudly where it would first appear.
 
 ## Performance measurements
 
