@@ -32,7 +32,15 @@ title's own (only as a last resort, with a numerically identical result), no ski
 - **Paying for correctness.** The fix for broken distant shadows made one ray-tracing resolve shader slower (about
   2.1 to 2.6 ms), because its branches now run across the whole wave as on the console. It was kept.
 
-## Fail loudly
+## Fail loudly: a crash beats a good-looking wrong run
+
+> **If something happens that could not happen on the console, we would rather the game crash than keep running
+> and look good.**
+
+A run that continues past an impossible state is not "working": it is wrong in a way nobody can see, and every
+result built on it (pictures, timings, fixes) is suspect. A crash at the point where reality left the console's
+rules tells you exactly where to look.
+
 
 A silent fallback is a hidden bug. Every clamp, default, zero, skip or "treat it as done" applied to title data is
 either documented console behaviour or a counted, logged error. A crash or a loud error that tells you where to

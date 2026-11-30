@@ -46,7 +46,7 @@ the platform layer, not emulation.
    world stayed black for a day.
 8. **Performance is correctness.** Code that is measurably slower than it needs to be for the 33 ms
    frame budget is a finding, not a footnote.
-9. **Unexpected input fails loudly; never make it work by guessing.** When title data or a call breaks
+9. **Unexpected input fails loudly; never make it work by guessing.** When title data or a call breaks **A crash beats a good-looking wrong run:** when something happens that could not happen on the console (an impossible state, a read the console would fault on, data that breaks the console's rules), stopping the game is better than continuing and looking fine.
    what the code expects (an argument out of range, an unknown format, an address that resolves to
    nothing), that is an error path, not a fallback. (a) Log it at once with full context (raw words,
    pipeline/shader hash, queue, frame, call site): the first 16 per kind in full, then counted in the
