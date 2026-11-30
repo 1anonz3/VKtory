@@ -1,0 +1,502 @@
+# VKtory roadmap
+
+Open work for contributors, grouped by area. Each item has a goal, what is already known, and where to start.
+Measurements and the reasoning behind them live in `docs/learnings/`; read the "Current state" section of the
+topic file before you start. Every number below was measured on the reference system (AMD RX 9070 XT / RDNA4,
+16 GB VRAM, 31 GB RAM, Mesa/RADV 26.3, Linux, KWin/Wayland via Xwayland, Proton 11), unless noted. Re-measure on
+other hardware before you rely on one.
+
+Ground rules that apply to every item:
+
+- **The console is the reference.** A fix names the console mechanism it reproduces; a guess that only hides a
+  symptom is not a fix.
+- **Measure before you change, and after.** Single runs vary a lot (the same binary spans 42.7-51.5 ms a frame in
+  one scene). Compare interleaved runs of each build, and judge by frame time, not by one thread's time.
+- **Fail loudly.** A clamp, default, zero or skip of title data is either quoted console behaviour or a counted,
+  logged error (see "Loud-fail counters" below). No silent fallbacks.
+
+---
+
+## Current status (2026-11-30)
+
+| Scene | fps | Frame time | Notes |
+| --- | --- | --- | --- |
+| Boat scene: world start with its cutscenes, every frame counted | **23.1** | mean 43.5 ms, p99 164 ms, max 382 ms | 2026-11-29, warm caches, one run; before the last change 20.9 fps, p50 34.3, p90 72.7, p99 194 ms |
+| Prison cell scene, steady state after its cutscenes | **22-23** (one slow run 19.4) | mean 42.7-45.1 ms, p90 58-61 ms | 2026-11-29, three interleaved runs |
+
+- Goal: a stable 30 fps (every frame at or under 33.3 ms). Neither scene is there yet. In the boat run, about two
+  thirds of all frames were over 33.3 ms before the last change.
+- Where a frame goes in the prison cell: the GPU is busy ~35 ms a present and the renderer thread is on the CPU
+  ~33-34 ms a present, so both must drop to reach 30 fps. In the boat run the slowest frames are the present
+  waiting for page remaps during streaming (up to ~200 ms), then renderer volume, then GPU (~30 ms a frame).
+- Run-to-run spread is large: other boat runs on builds from the same day measured 20.9-25.7 fps.
+- The old D3D12 path ran the same world at 62-68 ms a frame.
+- VRAM peak is ~12.7-12.9 GB of 16 GB in both scenes; title memory is ~11 GB, of which ~3 GB is in VRAM.
+- The prison cell numbers predate three later merges (flat title address model, arena blocks made ahead, distant
+  shadow fix); it has not been re-measured since.
+
+What renders correctly (judged against console footage and a picture gate in both scenes):
+
+- The prison cell with ray-traced indirect light at the console's wave sizes, the ray-tracing structure builder on.
+- The boat intro and cutscenes, including the shore and sea (indirect mesh dispatches fixed), the boat floating
+  (shader-written textures copied back for the title's CPU), animated faces, hair, the glass jar and other dithered
+  glass (helper-lane fix), the night close-up.
+- Video playback (Bink), audio, saves (autosaves are written and load), free roam after the boat mission.
+- Shader compilation never drops draws: a draw waits for its pipeline while a small overlay shows progress. With a
+  warm shader store, compiles during play are rare (3-6 translations and ~12 pipelines a run).
+
+Known visible issues:
+
+- Car headlights show their glare but cast no light on the road (street lamps do).
+- In long sessions (30+ minutes of mixed play) parts of the static world slowly turn black and stay black; a reload
+  from a save made at that spot looks fine.
+- The player character's voice is silent during in-game phone calls; the other voices and sounds play.
+- LOD cross-fades draw both levels at every pixel (the title's per-pixel sample mask is ignored), so fades can
+  look doubled or z-fight.
+- Streaming dips and hitches while the world streams in, and seconds-long stalls now and then.
+- Occasionally (about 1 in 5 boat test runs) the boat scene shows no world for a few frames, as if the mission
+  failed and restarted.
+- The first run after a translator change is slow: shaders are translated again on both sides (see "One
+  translation" below).
+
+Stability: no crash in a 45-minute play session on a build from 2026-11-29. A rare title crash and a rare GPU device
+loss are open (see Stability).
+
+---
+
+## Performance
+
+Goal: a stable 30 fps in both reference scenes, every frame at or under 33.3 ms with warm caches. Frames that had
+to translate or compile new shaders are exempt and reported separately.
+
+### Remaps during streaming: lazy CPU views (in progress)
+- **Goal:** the present no longer waits for page remaps in the streaming phase.
+- **Known:** in the boat run, presents waiting on the remapper cost 9.9 s over 420 slow frames, up to ~200 ms
+  each. A remap is mostly CPU mapping work: 5-15k map and 2-9k unmap calls a second, 0.15-0.25 ms each, ~240k
+  mappings in the process. Remap steps: about 2/3 is CPU view changes, 1/3 the submission thread's queue in front of
+  the release. Since the GPU reads title memory through one window, a CPU view is only needed where the title's CPU
+  touches the page: make CPU views lazy, with every non-faulting writer going through one entry point.
+- **Start:** `greenfield/umem/src/` (views, binds), `crates/victory-hle/src/modules/xmem.rs` (page mapping calls),
+  `crates/victory-gpu/src/maporder.rs`; `docs/learnings/boat30.md`, `docs/learnings/stream-spikes.md`.
+
+### Remap release behind the submission thread
+- **Goal:** a finished remap is released without waiting behind `vkQueueSubmit` and sparse-bind flushes.
+- **Known:** reached-to-released p99 45.7 ms, max 181 ms, 12.8 s per boat run. Also: page-mapping copies on the
+  streaming queue took up to 371 ms per call in an earlier run.
+- **Start:** `greenfield/vkback/src/submit.rs`, `greenfield/umem/src/binds.rs`; `docs/learnings/boat30.md`
+  ("Remap steps"), `docs/learnings/title-waits.md`.
+
+### Renderer CPU: index slots
+- **Goal:** cut the ~11-13 ms a present spent resolving descriptor index slots.
+- **Known:** per present ~129k slot reads, ~84k slot-cache hits, ~33k writes, and ~11.5k slots that are "not a
+  view", resolved again every frame because only resolved slots are cached. No single hot spot: `slot_reads`,
+  slot cache `holds`, malloc, `decode_call`, umem lookups and `ViewTable::resolve` each take 3-7 %.
+- **Start:** `greenfield/vkback/src/live/slots.rs`, `greenfield/vkback/src/slotcache.rs`,
+  `greenfield/vkback/src/slotwrite.rs`; `docs/learnings/prison30.md`, `docs/learnings/cpu-perf-1.md`.
+
+### Renderer CPU: list execution and draw recording
+- **Goal:** cut `run_list` (~16 ms a present in the prison cell: recording ~7.5 ms, in-list slot reads ~3.5 ms).
+- **Known:** splitting work onto more threads alone has not raised fps three times; the frame is a serial chain
+  (see below), so measure the whole chain.
+- **Start:** `greenfield/vkback/src/live.rs`, `greenfield/vkback/src/listrec.rs`,
+  `greenfield/vkback/src/live/liststage.rs`; `docs/learnings/perf-spikes.md`, `docs/learnings/vkback-live-cpu.md`.
+
+### The serial frame chain
+- **Goal:** explain and remove the ~8-9 ms per frame in the prison cell where neither the GPU nor the renderer is
+  the limit (frame 43-45 ms vs GPU ~35 and renderer ~33 ms).
+- **Known:** the title sends a frame within ~20 ms, the renderer then works without a gap, and the GPU starts late
+  (GPU idle 7.9 ms a present: recording 2.7, handed over 1.7, not begun 2.8). The heap sync on the title's
+  submitting thread is down to ~12 ms a frame; sending early sync rounds as they are found is still open.
+- **Start:** `crates/victory-gpu/src/descriptor/sync.rs`, `crates/victory-gpu/src/vklive.rs`,
+  `greenfield/vkback/src/frec.rs`; `docs/learnings/cpu-perf-1.md`, `docs/learnings/prison30.md`.
+
+### Texture refill loop
+- **Goal:** bound texture refills so a faster title does not mean more refill work.
+- **Known:** refill "fill prepare" took 75-84 ms in burst frames of the boat run and ~10 s over all slow frames;
+  ~150 textures and 10-13 MB are refilled a present in the prison cell. Refills grew 3-10x whenever the title
+  delivered frames faster.
+- **Start:** `greenfield/vkback/src/fill.rs`, `greenfield/vkback/src/refresh.rs`,
+  `greenfield/vkback/src/texwatch.rs`; `docs/learnings/cpu-perf-1.md` ("The refill loop").
+
+### GPU time: ray tracing and GI compute
+- **Goal:** GPU time per present well under 33 ms (prison cell now ~35 ms, boat ~30 ms).
+- **Known:** prison cell, serialised: RT/GI compute 11.4 ms, other compute 7.5, geometry/screen 5.4, characters 5.2,
+  BVH build 2.1, refit 0.9, shadows 1.9. Biggest families: `CS_RaytracingResolve` 2.0 ms in 1,262 dispatches,
+  ray binning 1.7, screen-probe trace 1.2, gathers 0.7-0.9 each. Translation cost is the main suspect: the BVH
+  builder and VBuffer walkers run 3-7x the console's instruction count (waterfall loops on by-address loads), and
+  large RT programs spill 120-160 registers. An earlier experiment removed most builder loops with no GPU-time
+  change, so measure each step on the card. An RGP capture of a full frame (overlap, occupancy) is still missing.
+- **Start:** `crates/victory-shader/src/emit/lower.rs`, `greenfield/tools/xlcost/` (ranking tool),
+  `greenfield/tools/gpuprof/`; `docs/learnings/gpu-time.md`, `docs/learnings/xlcost.md`, `docs/learnings/prison30.md`.
+
+### Memory placement: VRAM vs GTT
+- **Goal:** GPU-heavy title pages in VRAM without making CPU access slow, and one VRAM budget for title pages and
+  our own images.
+- **Known:** the title's write-combined heaps (~3 GB) now sit in VRAM (-6 ms GPU a present); the rest of title
+  memory (~8.9 GB cached pool and heaps) is in GTT. Putting every pool chunk in VRAM made boot unusable, because the
+  title and our HLE read it through cached views at load. Planned: GTT master plus VRAM replica for pages the CPU
+  rarely reads. The image arena keeps 1.7-2.2 GB free inside its blocks (largest free range 138-256 MB), and
+  texture copies duplicate ~1.8 GB of title bytes.
+- **Start:** `greenfield/umem/src/lib.rs`, `crates/victory-hle/src/modules/umem.rs` (`TITLE_VRAM_MAX`),
+  `greenfield/vkback/src/arena.rs`, `greenfield/vkback/src/residency.rs`; `docs/learnings/memory-placement.md`,
+  `docs/learnings/prison30.md`, `docs/learnings/vram-3.md`.
+
+### Seconds-long title stalls
+- **Goal:** find what the title waits for when it delivers no frame for 0.3-2.6 s.
+- **Known:** seen at 13-43 s and ~104 s into the boat run; the presenting thread is blocked, not busy (on the CPU
+  18 ms of a 2,572 ms frame). Needs a stack dump of the presenting thread triggered when no title batch arrives for
+  over 500 ms.
+- **Start:** `greenfield/vkback/src/frec.rs`, `greenfield/wine/vkback-unix/src/lib.rs` (ptrace permission for
+  dumps); `docs/learnings/boat30.md`.
+
+### Small items
+- File polling for debug triggers runs on the renderer thread at every present (6-8 `stat` calls): move it to the
+  screenshot request thread (`greenfield/vkback/src/live/present.rs`).
+- Every pipeline gets nine embedded immutable samplers even when it declares fewer; cost unmeasured
+  (`greenfield/vkback/src/layout.rs`).
+- About 9 % of sparse binds go to a CPU-only pool window the GPU never reads (`docs/learnings/known-wrong.md`).
+
+---
+
+## Present pacing and frame delivery
+
+### Vsync with full-screen VRR (implemented, in review)
+- **Goal:** even frame delivery without tearing, and without the double-buffered snap from 30 to 20 or 15 fps.
+- **Known:** the title asks for a 33.333 ms frame interval. On a 165 Hz display that is 5.5 refreshes a frame, so
+  even perfect frames alternate 5 and 6 refreshes apart; on 60 Hz it is exactly 2. The pending change uses a FIFO
+  swapchain with 4 images, presents from the submission thread (the title never waits for the display), and makes
+  the title window borderless full screen so the compositor enables VRR. Windowed mode goes away with it.
+- **Start:** `greenfield/vkback/src/present.rs`, `crates/victory-hle/src/modules/lifecycle.rs`;
+  `docs/learnings/present.md`.
+
+### Pacing on displays without VRR
+- **Goal:** on fixed-refresh displays, pace on-time frames to the title's interval, while a late frame shows at the
+  next refresh rather than the next interval boundary.
+- **Known:** `VK_KHR_present_wait`, `present_id` and `VK_EXT_present_timing` are offered by RADV on the reference
+  system. Not started.
+- **Start:** `greenfield/vkback/src/present.rs`; `docs/learnings/present.md`.
+
+### Native Wayland presentation
+- **Goal:** present without depending on winex11.
+- **Known:** vkback presents into the title's own Wine window through a child X window on its own xcb connection.
+  Low priority.
+- **Start:** `greenfield/vkback/src/present/`; `docs/learnings/present.md`.
+
+---
+
+## Parity and correctness
+
+### Headlights cast no light
+- **Goal:** car headlights light the road as street lamps do.
+- **Known:** the lamp glare draws, so the light source exists; the projected or spot light contribution is missing.
+  Not known whether it is a regression. Start with a capture of the bad frame, then look at spot/projected light
+  passes.
+- **Start:** `docs/learnings/running-the-game.md` (captures), `greenfield/vkback/src/pixprobe.rs`.
+
+### Black world after long sessions
+- **Goal:** the static world stays lit over hours of play.
+- **Known:** the black areas grow over ~30 minutes of mixed play (cutscenes, day/night, location changes) and
+  vanish after a reload, so it is state that goes bad, not a translation bug. Image arena size stays flat (no
+  leak), but fragmentation grows (free space inside blocks 0.8 -> 2.0 GB). Suspects: texture lifetime bookkeeping
+  (about 11 maps per texture, four different let-go sequences), GI/irradiance cache state, remaps. Try to force it
+  early with a smaller VRAM budget.
+- **Start:** `greenfield/vkback/src/residency.rs`, `greenfield/vkback/src/srclife.rs`,
+  `greenfield/vkback/src/placed.rs`; `docs/learnings/memory-timeline.md`, `docs/learnings/tex-letgo.md`.
+
+### Per-pixel sample mask for LOD cross-fades
+- **Goal:** implement the console's per-quad-pixel coverage mask (`OMSetSampleMaskX`, list slot 0x470).
+- **Known:** called ~75 times a frame in the world, 30 % with non-trivial masks: complementary 2x2 dither pairs
+  that cross-fade two LODs. Ignored today, so both LODs draw every pixel (double draw, z-fighting, extra GPU cost).
+  A Vulkan sample mask is per sample, not per quad pixel; a masked pixel-shader variant that discards by quad bit is
+  the likely route (early depth then needs care).
+- **Start:** `crates/victory-gpu/src/list.rs` (ignored method), `greenfield/vkback/src/pipestate.rs`,
+  `crates/victory-shader/src/emit/`.
+
+### Ray tracing and GI parity
+- **Goal:** the ray-traced lighting matches the console.
+- **Known:** the structure builder now gets valid headers and the prison cell is lit with directional bounce light.
+  Open: a structure checker for box and child pointers (headers are checked), whether streamed structures are ever
+  unpacked twice, and whether unbound pages in the title window should read as zero nodes (deliberate, not proven
+  against the console). A side-by-side with console footage of the cell lighting is still to do.
+- **Start:** `greenfield/vkback/src/rtcheck.rs`, `crates/victory-shader/src/bvh.rs`;
+  `docs/learnings/wave-scan.md`, `docs/learnings/gi-chain.md`, `docs/learnings/instance-node.md`.
+
+### Pipeline and view state gaps
+- **Goal:** apply every pipeline and view state the title sets, or count it loudly.
+- **Known:** an audit listed state the old D3D12 path applied that vkback did not: depth bounds, alpha to coverage,
+  primitive restart, fragment shader interlock (ROVs), viewports beyond the first, stencil-aspect views, component
+  swizzles (A8, X8), integer-correct clears. Some were ported and are not used in the reference scenes; check each
+  row's current state before starting.
+- **Start:** `docs/learnings/parity.md` ("Ranked gaps"), `greenfield/vkback/src/pipestate.rs`,
+  `greenfield/vkback/src/viewdesc.rs`.
+
+### Descriptors read at record time
+- **Goal:** answer whether snapshotting descriptor words when a list is recorded differs from the console, whose
+  GPU reads them from memory at execution.
+- **Known:** a title that rewrites a descriptor after recording but before execution would see a difference. Not
+  checked whether this happens.
+- **Start:** `crates/victory-gpu/src/descriptor/`, `greenfield/vkback/src/descjob.rs`.
+
+### Destroy order
+- **Goal:** no list reads a slot naming a resource vkback already destroyed.
+- **Known:** 1-2 hits a run (one destroyed 38 ms earlier in the same frame). Either stale table entries the shaders
+  never sample, or a destroy applied ahead of an earlier-recorded list.
+- **Start:** `greenfield/vkback/src/lib.rs` (object destruction), `crates/victory-gpu/src/maporder.rs`.
+
+### Loud-fail counters
+- **Goal:** every clamp, default, zero or skip of title data is either quoted console behaviour or a counted error.
+- **Known:** an inventory of ~330 sites exists; ~90 now report through one sink, and `VKB_STRICT=1` aborts on the
+  first error with a stack. Next: run both reference scenes under strict mode, rank what fires, fix the causes.
+  `XMemGetWorkingSetStatistics` is suspected to over-report the title's usage ~2x, which could change the title's
+  own streaming or LOD choices.
+- **Start:** `greenfield/umem/src/loud.rs`, `crates/victory-hle/src/loud.rs`, `crates/victory-hle/src/modules/xmem.rs`;
+  `docs/learnings/loud-fail.md`.
+
+### Boat scene intermittently shows no world
+- **Goal:** find why some boat runs show a few frames with only one draw (looks like a mission fail and retry).
+- **Known:** about 1 in 5 gate runs; not proven to be new. The frame flight recorder should catch it.
+- **Start:** `greenfield/tools/frec/frames.py`, `docs/learnings/boat30.md`.
+
+### Player voice silent in phone calls
+- **Goal:** the player character's lines play during phone calls.
+- **Known:** caller voice and ring tones play; no audio warning in the log. Hypothesis: the call voice goes through
+  a DSP effect (phone filter submix) or a speech decode path that is not served. Log every audio coprocessor command
+  kind and DSP effect setup around a call.
+- **Start:** `crates/victory-hle/src/modules/audio.rs`.
+
+---
+
+## Shader translator
+
+Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V -> RADV.
+
+### New direct SPIR-V translator (planned)
+- **Goal:** translate console ISA -> IR -> SPIR-V directly, with no DXIL and no dxil-spirv, and delete the old
+  route once the new one covers the shader store.
+- **Known:** fresh architecture; clean, correct parts of victory-shader may be copied in. Design requirements:
+  buffer device addresses for title memory (the flat title window); a first-class wave/EXEC model, where every
+  instruction class that ignores EXEC (lane writes/reads, DPP, swizzles) is either covered or excluded by a test;
+  wave-wide regions with per-path descriptors (see below). Steps: (1) design doc covering IR, wave model, address
+  model and test plan; (2) skeleton, ray-tracing walkers first; (3) full store coverage plus on-card tests; (4) the
+  old translator stays only as a differential reference; (5) switch over and delete the old crate and dxil-spirv.
+  Not started; planned after the 30 fps work.
+- **Start:** `crates/victory-shader/src/` (reference), `greenfield/vkback/translate/`,
+  `docs/learnings/shaders-dxil-spirv.md`, `docs/learnings/flatimpl.md`, `docs/learnings/distshadow.md`.
+
+### Wave-wide regions with per-path descriptors
+- **Goal:** the 22 store shaders that keep per-lane branches (the console runs them wave-wide) translate
+  wave-wide.
+- **Known:** the game uses 5 of them: `CS_RaytracingResolve` (two variants), `CS_AlphTransmissionPrefilterMip`,
+  `CS_Alpha_Schedule`, `CS_ProjDecalResolve_Scalarized`. Cause: resource tracking prunes descriptor phis by the
+  lanes that reach an access, but in a wave-wide region every lane reaches every block. Each pipeline built from
+  such a program is counted at run time. Fix: guard-aware reach in resource tracking plus waterfall detection. Fold
+  this into the new translator if that starts first.
+- **Start:** `crates/victory-shader/src/resource.rs`, `crates/victory-shader/src/emit/`;
+  `docs/learnings/distshadow.md`.
+
+### DPP and swizzles reading inactive lanes
+- **Goal:** model the console's result when DPP16/DPP8 or `ds_swizzle` read an inactive source lane (zero or old
+  value, or fetch-inactive).
+- **Known:** neither case is modelled; in a per-lane region a non-running source is undefined.
+- **Start:** `crates/victory-shader/src/emit/lower.rs`.
+
+### Distant-shadow residue
+- **Goal:** explain one remaining burst of out-of-window reads in `CS_RTDistantShadowTrace32`.
+- **Known:** after the lane-write fix (from millions of bad accesses per 150 presents to one burst), 64 accesses
+  remain in one boat run, at a BLAS base of -FLT_MAX read as an instance: a bounds sentinel or empty slot that the
+  console never follows, or an EXEC-ignoring op that is not covered yet.
+- **Start:** `greenfield/vkback/src/flatviews.rs` (past-window report), `docs/learnings/distshadow.md`.
+
+### Register spills and waterfall loops in RT programs
+- **Goal:** bring the heaviest RT programs closer to the console's code size (see "GPU time" above).
+- **Known:** ranking by GPU ms x code-size ratio: ray binning (3.1x, 339 loops), BVH refit (4.9x), distant shadow
+  trace (122 spilled registers), BVH copy (6.9x), screen-probe trace (3.5x). Uniform root-buffer accesses are
+  lowered as per-lane lookups.
+- **Start:** `greenfield/tools/xlcost/`, `crates/victory-shader/src/emit/lower.rs`, `crates/victory-shader/src/spill.rs`;
+  `docs/learnings/xlcost.md`.
+
+### On-card tests on the Vulkan path
+- **Goal:** run the translator's ~100 on-card tests through the Vulkan route the game uses.
+- **Known:** today they are Windows-only and run translated DXIL through host D3D12 under Proton, so they test
+  instruction semantics but not vkback's binding model. One test (`rdna_forms`, "mad_legacy: written alike") fails
+  and has not been investigated.
+- **Start:** `crates/victory-shader/src/emit/host.rs`.
+
+---
+
+## Architecture cleanups
+
+### One translation
+- **Goal:** vkback alone translates shaders and computes the descriptor slot reads at execute time; the PE-side
+  translation, `draw::State`, `shader_cache` and pipeline bookkeeping go.
+- **Known:** every shader is translated twice today, with two caches, two keys and different settings. After a
+  translator change the PE side alone retranslated 1,573 shaders in the boat run (~112 s CPU, 8-10 cores busy). The
+  check: identical slot sets on the same scene before and after.
+- **Start:** `crates/victory-gpu/src/draw.rs`, `crates/victory-gpu/src/shader_cache.rs`,
+  `greenfield/vkback/src/live/liststage.rs`.
+
+### One texture entry
+- **Goal:** one `TexEntry` per texture with one `let_go` / `forget`, and one slot-retry type that always uncaches.
+- **Known:** texture state is spread over ~11 maps; four let-go paths each skip different entries; three
+  slot-retry queues. A candidate contributor to long-session bugs. ~1.5-2 days, medium risk; needs a picture check.
+- **Start:** `greenfield/vkback/src/lib.rs`, `greenfield/vkback/src/residency.rs`, `greenfield/vkback/src/srclife.rs`,
+  `greenfield/vkback/src/placed.rs`, `greenfield/vkback/src/arena.rs`.
+
+### One tiling and format table
+- **Goal:** console tiling and format facts in one place (victory-formats), re-exported where needed.
+- **Known:** `greenfield/frame/src/tiling.rs` duplicates `crates/victory-formats/src/texture.rs` and has already
+  drifted (three formats exist only in victory-formats, so the HLE can describe a layout vkback cannot fill). Six
+  format tables in total; one computes the wrong bytes per pixel for four formats. Low risk, ~1 day.
+- **Start:** the two files above, `greenfield/frame/src/vkformat.rs`, `greenfield/vkback/src/fmt.rs`.
+
+### The renderer outside `diagnostics`
+- **Goal:** the vkback recorder and transport build unconditionally; the `diagnostics` feature keeps only real
+  diagnostics.
+- **Known:** the only renderer route compiles only with `--features diagnostics` (about 200 cfg sites), so every
+  build uses it.
+- **Start:** `crates/victory-gpu/src/lib.rs`, `crates/victory-gpu/Cargo.toml`.
+
+### Slim victory-gpu
+- **Goal:** remove D3D12-era layers no run uses.
+- **Known:** opt-in paths nobody enables (`port_descriptors.rs`, 519 lines; `titlewrite` + decode, ~1,100 lines),
+  a test-only `Written::Value`, root-signature tests that fail on every run because the host D3D12 serializer is
+  gone, write watching requested on every title reservation although nothing reads it (removal decided).
+- **Start:** `crates/victory-gpu/src/`, `crates/victory-hle/src/modules/xmem.rs` (`MEM_WRITE_WATCH`).
+
+### One unix library
+- **Goal:** fold the older `umem-unix` / `umem-pe` pair into `vkback-unix`; one loader, one table of call codes.
+- **Start:** `greenfield/wine/`, `greenfield/wine/codes.rs`.
+
+### Oversized files
+- **Goal:** every file under the 1,500-line limit, and the size check covering every crate in the game build.
+- **Known:** `greenfield/vkback/src/lib.rs` 4,385 lines (a split by responsibility is mapped out),
+  `crates/victory-shader/src/emit/lower.rs` 14,481, `crates/victory-shader/src/resource.rs` 4,064,
+  `crates/victory-hle/src/modules/xmem.rs` 3,437. The size check only covers greenfield and victory-gpu.
+- **Start:** `greenfield/vkback/tests/policy.rs`.
+
+### Dead and answered toggles
+- **Goal:** remove switches that have only one used setting, and the byte-watch probes that overlap `VKB_WATCH`.
+- **Known:** ~23 such `VKB_*` switches are still read; ~300-400 lines. Stale switch comments in several files.
+- **Start:** `greenfield/vkback/src/switches.rs`, `docs/learnings/cleanup.md`.
+
+### Event stream and replay tool
+- **Goal:** one definition of the event stream shared by both sides; decode once only if a measurement shows the
+  cost. Drop vk-replay's library modes, and make its containers path a required argument (the default path is
+  hard-coded).
+- **Start:** `greenfield/vicrec/`, `greenfield/vkback/src/bin/vk-replay.rs`.
+
+### Texture writes without page guards
+- **Goal:** detect title writes to textures without page guards (1.5-4.6 ms a frame of refresh work, and a race),
+  for example from the title's own copy/upload calls plus GPU-written ranges; then retire the page watch from the
+  Vulkan build.
+- **Start:** `crates/victory-gpu/src/watch.rs`, `greenfield/vkback/src/texwatch.rs`.
+
+---
+
+## Tooling and run setup
+
+### Build and run scripts: from minimal to complete
+- **Goal:** the scripts in `tools/` (build.sh, build-dxil-probe.sh, store-warm.sh, play.sh, proton-run.sh,
+  lock.sh, driven by `vktory.conf`) grow into the one way to build, run and measure: scene starts from a save,
+  a measure mode (no shots, build lock held, fixed world window), warm caches, shot points.
+- **Known:** the first version builds everything into one folder and starts a manual run with the standard
+  switch set. The measurement helpers `greenfield/tools/frec/` (flight recorder reader, samplers) and
+  `greenfield/tools/gpuprof/` are in the repo; scene starts, the picture gate and the measurement harness are not.
+  vkback finds rect-gs next to translate-dir; a translate-dir copied alone brings back a triangle-grid artifact.
+- **Start:** `tools/`, `docs/learnings/running-the-game.md`, `docs/learnings/picture-gate.md`, `docs/tools.md`.
+
+### BCPack tables from the player's own files
+- **Goal:** players get the BCPack format tables (`VICTORY_BCPACK_TABLES`) without anything shipping in the repo.
+- **Known:** the decoder needs the format's constant tables (entropy models, rank tables, BC7 control words,
+  dictionaries); they are not in this repository (docs/asset-policy.md). A raw search of the title's executable
+  and DLLs did not find them as one block; they may sit in the console OS's decoder or be stored differently.
+- **Start:** `crates/victory-formats/src/bcpack.rs` (`Tables::parse` documents the file layout).
+
+### Picture gate
+- **Goal:** every run judges its own picture at fixed shot points against approved references.
+- **Known:** the design and judge exist (tile SSIM, crop exposure, histogram, "scene present"). Open: wait until
+  the picture is stable before judging (geometry streams in late under load), report loading-screen shots as "no
+  evidence" rather than failures, refuse a reused run directory, one reference set holding both scenes.
+- **Start:** `docs/learnings/picture-gate.md`.
+
+### Lockstep title clock
+- **Goal:** repeatable screenshots of the same scene: each present advances the title's clock by a fixed 1/30 s.
+- **Known:** designed (census of the title's time sources, ~15 time-import wrappers, shots keyed by title frame).
+- **Start:** `docs/learnings/picture-gate.md` (section A).
+
+### Scripted input
+- **Goal:** unattended runs ignore host gamepads; only the keys file drives them.
+- **Known:** XInput pads are read with no focus check (only the keyboard is gated).
+- **Start:** `crates/victory-hle/src/modules/gameinput.rs`.
+
+### Present overlay as a list of items
+- **Goal:** the compile-progress line becomes the first of several overlay items drawn on the swapchain image
+  after the title's output (for example an aim mark for pixel probes).
+- **Start:** `greenfield/vkback/src/present/`, `greenfield/vkback/src/pipewait.rs`.
+
+### Failing and flaky tests
+- **Goal:** a clean test run.
+- **Known:** a victory-hle save-game link-limit test needs an NTFS temp folder; an xmem test is flaky (failed 1 of
+  2); the victory-gpu root-signature tests (see Slim victory-gpu).
+- **Start:** `crates/victory-hle/src/modules/xgamesave.rs`, `crates/victory-hle/src/modules/xmem.rs`.
+
+---
+
+## Stability
+
+### Title crash: upload-chunk node list
+- **Goal:** find and fix the corruption behind a rare title crash.
+- **Known:** a use-after-release of a title upload chunk's node list: words in a released chunk get zeroed (often
+  the first 12 bytes, the size of an indirect dispatch's arguments), and the title crashes when it walks the list
+  to reuse the chunk. Earlier one crash per 2-3 world minutes; not seen in a recent 45-minute session, so the
+  current rate is unknown. Corrupted words of the same pattern also show up as invalid views (nulled and counted
+  today). Best lead: GPU writes through a raw UAV view that starts at the heap base.
+- **Start:** `docs/learnings/title-crash.md`, `docs/learnings/memory-timeline.md`.
+
+### Rare device loss on a command buffer page
+- **Goal:** explain a one-time GPU page fault (SQC data read of a command-buffer page) during streaming.
+- **Known:** not reproduced in 7 runs (~16 world minutes), including runs under the validation layer with GPU-assisted
+  descriptor checks and a descriptor-buffer sentinel; none of vkback's own candidates is supported by evidence. Turn
+  on the bind log in long runs so the next fault decodes.
+- **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
+  `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
+
+### Renderer failure handling
+- **Goal:** a stopped renderer ends the process with the reason in the log and the exit code, instead of leaving the
+  title waiting forever; a failed submit without device loss cannot leave a fence value that is never reached.
+- **Start:** `greenfield/wine/vkback-unix/src/lib.rs` (landings), `greenfield/vkback/src/submit.rs`.
+
+### Long sessions and VRAM headroom
+- **Goal:** hours of play without VRAM pressure on the desktop.
+- **Known:** at ~14 GB of VRAM use the compositor once failed to pin a framebuffer and the desktop froze (before
+  textures could spill to GTT). Spilling now replaces refusals, but driver-internal VRAM grew 0.45 -> 2.7 GB with
+  texture churn in one measurement. Keep room for the compositor on both heaps, and track memory by owner over long
+  runs (`UMEM_MEMREPORT=1`).
+- **Start:** `greenfield/vkback/src/residency.rs`, `greenfield/umem/src/memreport.rs`; `docs/learnings/vram.md`,
+  `docs/learnings/vram-3.md`.
+
+### Save calls on the title thread
+- **Goal:** the save submit no longer blocks the title thread (~72 ms per save today); async queue termination and
+  per-callback threads behave as on the console.
+- **Start:** `crates/victory-hle/src/modules/xgamesave.rs`, `crates/victory-hle/src/modules/xasync.rs`;
+  `docs/learnings/save.md`.
+
+---
+
+## Recently done (2026-11-28 to 2026-11-30)
+
+- D3D12 host path removed: vkback standalone is the only renderer (victory-gpu 107.6k -> 21.1k lines).
+- Flat title address model: the GPU reads all title memory through one window at title address + constant; the old
+  page directory and copy numbers are gone (~1,000 lines net removed); reads past the window are counted.
+- Distant-shadow walkers fixed: lane writes and reads by number inside per-lane branches now run wave-wide.
+- Glass and dithered-discard pixel shaders: killed lanes stay as helpers, as on the console (521 shaders changed).
+- Indirect mesh dispatches with a zero dimension no longer dropped (black shore and sea).
+- Ray-tracing structures: per-dispatch tables now come from GPU-visible memory, so builder headers are valid; RT
+  structure views carry their address.
+- The title's write-combined heaps in VRAM; descriptor heap sync batched (prison cell 18-19 -> 22-23 fps).
+- Image arena blocks made ahead on their own thread (boat 20.9 -> 23.1 fps, p99 194 -> 164 ms).
+- Textures spill to GTT instead of being refused when VRAM is full (1 refusal against 12-18k in a run under
+  pressure); partial fills read mapped pages and zeros elsewhere; copies whose source pages are gone are freed.
+- Present downscale uses an area filter in linear light instead of one bilinear blit (0.09-0.25 ms).
+- Async screenshots (12-37 us on the present thread), frame flight recorder, loud-fail sink with strict mode,
+  shader store in one SQLite database per translator key.

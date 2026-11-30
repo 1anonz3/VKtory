@@ -1,0 +1,82 @@
+# Standalone heap sync (greenfield/heap-sync, 2026-11-27)
+
+## Current state (2026-11-27)
+
+- Known: in standalone the HostHeap is never made (the standalone bind returns before asking
+  for it), so `heap.host` stays unset and victory-gpu sent vkback only slots a table read names.
+  The older reading `heap.host == Some(None)` (geometry.md round 4) is wrong; this file is the
+  correction.
+- Fix on greenfield/heap-sync, not in greenfield/main yet: victory-gpu 9d3dfbff + 017ac677
+  (send-on-write through `SentSlots`), vkback 314de0af, 4c096e5d, f5815f81. It replaces the
+  geometry branch's stopgaps 55b679bf / 85a6021f (removed in 072fe7c4 on
+  greenfield/heap-sync-test).
+- Open: hs8 (f5815f81 + main fa6d7eac, stopgaps removed) decides whether vk50's picture comes
+  back without the stopgaps. Further open points at the end.
+
+## The bug (measured)
+
+- Standalone (`VICTORY_VKBACK=2`), victory-gpu sent vkback only the heap slots that a list call's
+  table read names. Slots that only a heap index names never arrived: the culling's 17 (182 MB
+  instance buffer), 32, 9968, 9969 (geometry vk44/vk46/vk47).
+- Cause, corrected: not `heap.host == Some(None)`. The host D3D12 device **is** made standalone
+  ("host D3D12 device ready" in vk47; the "no host D3D12 device" text is the `VICTORY_VKBACK=2`
+  mode banner). The HostHeap is made by the first draw that binds the heap (`Heap::host`), and
+  the standalone binding never asks for it (`draw.rs` `bind` returns after `standalone_reads`).
+  So `heap.host` stayed **unset**: `descriptor::mirror` queued every creation in
+  `Heap::pending` without end (unbounded growth), and `sync_heaps` skipped every heap
+  (`heap.host.get()` None), so its standalone `resend` code never ran.
+
+## The fix
+
+- victory-gpu 9d3dfbff: a shader-visible heap made standalone gets `descriptor::sent::SentSlots`
+  at creation (records last seen, `host::Copied`; a bit per slot "last sent held a view";
+  striped locks so the last words read are the last sent). `mirror` sends there at once (as
+  `HostHeap::mirror` sends: views, and once more for a slot whose view went); `sync_heaps` takes
+  a heap through `Sink` (HostHeap or SentSlots). A placed heap's first round reads it whole.
+  017ac677: counted on the standalone frame line (`sync_line` ran only from the host frame line).
+- vkback 314de0af: descriptor heaps are made in the backend at their creation event, not at
+  first bind (hs1/hs2: 51 creations refused as "view slot outside the CBV/SRV/UAV heap", and
+  their words still cached in `slot_cache`, so never written). Refused slot writes go to
+  `uncache`; a sampler past the backend's 2048 is a note now (was silent).
+- vkback 4c096e5d: slots refused for want of texture room are written again from title memory
+  at the next Execute (`retry_slots`). Before, they waited for victory-gpu to resend them,
+  which the old standalone resend did at every Execute; with send-on-write they stayed null
+  (hs4 lost the grass and the tree line that hs3 drew).
+- Stopgaps 55b679bf / 85a6021f (vkback whole-heap reads at bind) removed in 072fe7c4 on
+  greenfield/heap-sync-test (they live on greenfield/geometry).
+
+- vkback f5815f81: only shader-visible heaps own descriptor-buffer slots. With 314de0af every
+  heap (dozens of CPU-only staging heaps) entered view_heaps; all share the descriptor buffers'
+  index space, so staging-heap slot writes landed on the bound heap's same index: hs3/hs4 drew
+  vk41's culled picture (no room, no character) while vk50's binaries at the same timing (hs5)
+  drew the room. Bindless 17/9968/9969 were identical on the GPU in hs4 and hs5 (VKB_GPUCMP).
+
+## Numbers
+
+| run | build | result |
+|---|---|---|
+| hs1 | 9d3dfbff + geometry (stopgaps as counters) | first bind 45/96 not sent; 51 "outside heap" refusals; 30 s world |
+| hs3 | + 017ac677, 314de0af | 0 outside-heap; probe 17/32/9968/9969 all `cached true`; first bind 45/96 "not sent" = the 45 records vkback resolves as not a view (stale views, `slot is not a view` 45 at that point, also in vk47) |
+| hs4 | hs3 with stopgaps removed | probe all four cached true; grass/tree line gone vs hs3 (87,782 VRAM-budget refusals never retried) |
+| hs5 | vk50 binaries, same timing | room + character drawn; 5.0 fps, 596 ms preparing |
+| hs6 | hs4 + 4c096e5d | textured tiles back in a rectangle; still culled (staging-heap bug); 4.5 fps, 316 ms preparing |
+| hs8 | f5815f81 + main fa6d7eac, stopgaps removed | queued at hand-off |
+
+- In the world victory-gpu sends ~42-66k view slots and 14-20k nulls per frame (the title's frame
+  allocator heap: table records copied in as bytes, then overwritten), 0.1-0.35 ms of sync per
+  frame on the submitting thread.
+- World fps (PE frame line, 3.5 min of world, trace at world+~205 s): vk50 4.1 mean / 782 ms
+  preparing; hs3 5.1 / 551; hs4 5.4 / 311.
+- The rescan counter of 85a6021f ("slots changed") is not a clean "unsent" measure: it counts
+  every slot not in `slot_cache` (not-a-view slots, refused textures, churn written after the
+  last Execute). hs3: 44k per rescan vs vk50 62k.
+
+## Open
+
+- hs8 decides whether f5815f81 brings back vk50's picture without the stopgaps.
+- vkback never removes released heaps from `heaps`/`view_heaps`, and several shader-visible view
+  heaps share one index space (pre-existing).
+- Grass inside a rectangle only (hs3): a separate culling or streaming effect, not looked into.
+- `VKB_PROBE_SLOTS` (geometry): its removal condition ("once that is fixed") is met.
+- Non-placed shader-visible heaps have no write watch on either path: raw title writes into them
+  would go unseen (none seen; creations and copies are sent).

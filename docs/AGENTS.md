@@ -1,0 +1,211 @@
+# Rules for the VKtory codebase
+
+These rules apply to every change, whether a person or a coding agent writes it. Each rule says why it
+exists: almost every one came from an incident that cost hours or days. When a rule turns out wrong or
+missing, propose a change to this file in its own pull request, with the incident behind it.
+Rule numbers quoted in older entries of `docs/learnings/` refer to an earlier numbering of this file.
+
+## Goal
+
+Xbox Series X parity on the target system (Linux, AMD RX 9070 XT, RADV): no glitches and a stable
+30 fps, then higher. Lower resolution is fine; accuracy is not negotiable. Wording: this is a port of
+the platform layer, not emulation.
+
+## Scope
+
+1. **Only the new architecture grows:** vkback, umem, the shader translator, HLE and the loader. The
+   D3D12 path of upstream VIctory is reference material, not code we extend; its remnants in
+   `crates/victory-gpu` shrink over time. *Why:* two paths double every fix and hide which one a bug
+   lives in.
+2. **No dead toggles.** Every environment switch has an owner, a reason and a removal condition in a
+   comment at its definition. An A/B switch is removed when its question is answered; a switch with
+   only one working setting becomes plain code. Use the `VICTORY_`/`VKB_`/`UMEM_` prefixes. *Check:*
+   every switch is listed in `greenfield/tools/policy/toggles.txt`; vkback's `tests/policy.rs` fails
+   on an unlisted or no-longer-read switch. *Why:* the D3D12 path grew hundreds of switches, most
+   unused or with one working value.
+
+## Code quality
+
+3. **Single source of truth.** One fact (a constant, a table, a format, a limit) lives in one place.
+   Everything else derives from it or is generated, and a build check fails on a mismatch. *Why:*
+   copies drift and disagree silently (a duplicated tiling module lacked the partial-mip fixes, so
+   every CPU detile of some textures failed without a sign).
+4. **File size:** a warning above 800 lines, a build failure above 1,500 lines (tests excluded). Split
+   by responsibility, not by line count. *Check:* vkback's `tests/policy.rs`; current offenders are
+   allowlisted with their line counts in `greenfield/tools/policy/oversize.txt` and fail only when
+   they grow.
+5. **No silent drops.** Every skipped, nulled, clamped or dropped operation is counted and logged
+   once per kind. A fallback is a deliberate choice with a comment at the site saying why it is safe.
+   *Why:* the world was black for hours from two silent drops.
+6. **Assumptions need proof.** Code that relies on an assumption links to the learning that proves it,
+   or says why it is not proven yet and what would prove it.
+7. **Decode foreign structs from one layout definition.** D3D12 descriptions, indirect argument
+   formats and other title-provided structs are decoded through `repr(C)` definitions that mirror the
+   real headers, each with a unit test against real words. Never hand-count word offsets. *Why:* the
+   SRV union was read one word early (it is 8-byte aligned), every buffer SRV had length 0, and the
+   world stayed black for a day.
+8. **Performance is correctness.** Code that is measurably slower than it needs to be for the 33 ms
+   frame budget is a finding, not a footnote.
+9. **Unexpected input fails loudly; never make it work by guessing.** When title data or a call breaks
+   what the code expects (an argument out of range, an unknown format, an address that resolves to
+   nothing), that is an error path, not a fallback. (a) Log it at once with full context (raw words,
+   pipeline/shader hash, queue, frame, call site): the first 16 per kind in full, then counted in the
+   stats line. (b) Never repair title data (clamp, default, zero, skip) unless the console's or the
+   hardware's documented behaviour for exactly that input is quoted at the site; a clamp "to be safe"
+   is a bug. (c) Our own invariants assert in diagnostics builds. (d) `VKB_STRICT=1` turns every such
+   error into an abort with a stack dump; use it when your change touches code those checks cover.
+   *Why:* a helper shader clamped indirect mesh records "to be safe"; 136 records a frame ran zero
+   groups without a log, which was the black shore and the missing shadow casters.
+10. **Command recording goes through the tape.** New `vkCmd*` calls in vkback use `self.vk.cmd_*`
+    (`tape.rs`), never the device directly, so parallel recording sees every command. *Check:* policy
+    test `list_commands_go_through_the_tape`.
+11. **Nothing a run writes may block a game or renderer thread.** Screenshots, logs, caches, traces
+    and stats are written by a writer thread. A hot thread only copies into a buffer or a queue; when
+    the writer falls behind, lines are dropped and counted, the caller never waits. No mmap for data a
+    hot thread reads. A screenshot costs under 1 ms on the present thread. Name the thread of every
+    new file access in the commit. *Why:* a periodic screenshot written on the present thread was a lag
+    spike you could feel.
+
+## The reference and the console
+
+12. **Read the reference before building or debugging.** For a mechanism with a counterpart in the
+    D3D12 path (`crates/victory-gpu`) or vkd3d-proton (descriptors, resources, textures, residency,
+    sync, copies, draws), read how it is done there first, then shadPS4 and other prior art. Reading
+    is required; copying is a decision: for each behaviour, ask why the reference does it and whether
+    the console does the same, then follow it or deviate on purpose, with the reason in the code and
+    the learnings. A claim that code mirrors the reference quotes the function and its guard
+    conditions (file:line). Name the counterpart in the commit message with every guard it carries
+    over and those it leaves out. `docs/learnings/parity.md` lists the mechanisms and their vkback
+    status; update its row in the same change. *Why:* several mechanisms (FirstElement, base-level
+    images, mip level 0 handling) were each rediscovered through hours of game runs although the
+    reference had them all along.
+13. **The reference is not ground truth.** The D3D12 path is further along, not correct everywhere.
+    The ground truth is what the console hardware and the title expect. Workarounds for D3D12 or
+    vkd3d-proton limits (host copies, alignment rounding, views D3D12 cannot express) are not copied
+    where vkback can do it right natively. Known reference gaps go into
+    `docs/learnings/d3d12-path-gaps.md`. *Why:* copying vkd3d-proton's wave-size heuristic (a PC
+    guess) onto console 64-lane programs made the prison interiors black.
+14. **For a bug, search the history of the D3D12 path and the community forks first.** Before the
+    first probe or run: `git log --all -i -E --grep='<symptom words>'` in a VIctory checkout with the
+    forks as remotes, and `-S`/`-G` on the related functions. Their commit messages often hold the only
+    record of a fix. *Why:* a device loss was proven for hours that the D3D12 path had fixed two days
+    earlier; a 40 s search found it.
+15. **A fork's fix is ported only once it is shown to be a correctness fix.** Before porting a change
+    from another fork, find out what it does to the console's semantics: does it make a program
+    compute what the console computes (cite the ISA, the console behaviour, a test), or does it only
+    change the picture on that fork's card? "It looks better" is not a fix until the mechanism is
+    named. A ported fix is checked against our own lowering, not only the ISA, and a translator change
+    runs the whole-store DXIL diff (`docs/tools.md`) before any game run. *Why:* forcing 64-lane waves
+    lit the prison interior and was kept as the default for a day; the light came from a corrupt job
+    list.
+16. **A compute stage runs at the wave size the console ran it.** A declared `[WaveSize]` decides;
+    every other compute stage gets 64 lanes. No PC heuristic and no forced size as a default, even when
+    the forced picture looks better.
+17. **Skipping a Vulkan call because "nothing changed" quotes the reference's invalidation rules.**
+    Any cache that skips a `vkCmd*` (binds, dynamic state, barriers, descriptor writes) names the
+    vkd3d-proton / victory-gpu function that does the same and every condition under which it
+    re-issues the call (file:line), and mirrors all of them. *Why:* a vertex-buffer cache dropped
+    vkd3d-proton's "rebind all" guard after pipelines without dynamic strides; RADV drew with stride 0
+    and the exposure pass never landed: a black, flickering scene for an evening.
+18. **A skipped or deferred slot write leaves the slot matching the bookkeeping.** Whatever the old
+    bytes still name stays kept (or the slot is nulled), and the slot cache must not keep the words as
+    written, so a retry really writes. Any slot or descriptor change needs a screenshot check. *Why:*
+    garbled textures across the world.
+
+## Working
+
+19. **Measure before naming a cause:** stack dumps, several per-thread CPU samples, a placement A/B,
+    GPU busy, and the latency trace (`VKB_LAT`). A cause without a measurement is labelled a guess. A
+    claim that something is "X-bound" names its numbers. A timing compare measures only the work
+    (child CPU time, or a timer inside the lock), never wall clock around a lock wait, and a ratio is
+    reported only after a repeat pair agrees. *Why:* a "4.4x slower translator" was build-lock
+    waiting.
+20. **Standard tools before home-made ones.** For a wrong picture, start with one RenderDoc capture of
+    the bad frame. For API misuse, the Vulkan validation layers. For CPU time, perf and stack dumps.
+    Write home-made dumps only for what those tools cannot show. Setup notes:
+    `docs/learnings/running-the-game.md`, `docs/learnings/live-bridge.md`.
+21. **Debugging tools are kept, catalogued and reused.** A tool that answered a question once (a
+    probe, a dump, a disassembly diff, a replay harness) is made reusable and catalogued in
+    `docs/tools.md`: what it answers, the exact command, where it lives, its cost and limits. Read the
+    catalog before writing a new one, and extend an existing tool rather than writing a second.
+22. **Fix the class, not the instance.** Fix the mechanism at the most general place where it lives.
+    Search for the same pattern elsewhere (other call sites, resource or view kinds, stages, scripts)
+    and fix or list them. Define the class from its source of truth: for hardware semantics, list every
+    instruction the ISA gives that property and cover or exclude each with a test. *Why:* scalars
+    written in lane branches were fixed for one instruction but not `v_writelane`, the same class;
+    distant-shadow walks read garbage.
+23. **No half fixes left behind.** A fix that only partly solves an issue is removed once the full fix
+    is found, with its switches and special cases. The full fix states which earlier changes it
+    replaces. A partial fix stays only if it is correct on its own and the full fix builds on it.
+24. **An improvement that measured no gain is kept or dropped on purpose.** The change's description
+    answers: (a) could it help in scenes not measured yet? (b) could it help once another bottleneck
+    is gone? (c) is it a clean improvement that fits the architecture, or a hack? Keep = yes to (c)
+    and yes to (a) or (b). Drop = a hack, or no plausible case for (a)/(b).
+25. **A run that misses its evidence is a failed run, not a code regression.** Every run sets absolute
+    paths for what it writes and reads (the title runs from another working directory; a relative
+    path fails silently). Before reading a missing shot or log as a bug, check that the run produced
+    the files it should. Shots in a cutscene at wall-clock seconds are not a fixed point: compare
+    runs only at points keyed to the scene.
+26. **Check a blocker before you wait on it.** Before you defer work because of a lock, a pending run
+    or another change, look at its actual state.
+27. **Definition of done:** it builds; the unit tests of every touched crate build and pass
+    (`cargo test -p <crate>`); translator changes (`crates/victory-shader`) also run the on-card tests
+    under Proton (`cargo test -p victory-shader` alone skips the Windows-only wave64/VALU/waterfall
+    tests); it ran in the game where that is what proves it; performance changes were measured against
+    the baseline; visual changes have before/after screenshots. Pick the verification that proves
+    the change and say in the pull request why it is enough: unit tests, the whole-store DXIL diff,
+    the on-card tests, a counter in one short run, or one targeted scene are often enough; broad
+    picture checks are for changes that can alter what is drawn broadly (translator semantics, render
+    paths, memory placement, synchronisation).
+28. **Write it down, turn bugs into rules.** Every new finding, and every assumption that turned out
+    wrong, goes into `docs/learnings/` with the change. Keep the topic file's "Current state" summary
+    current, and mark a contradicted entry `*Superseded YYYY-MM-DD:*` with a pointer to the correction.
+    When a bug could have been prevented by more care, propose a rule here or a mechanical check.
+29. **Report what you find outside your change** in the pull request or an issue: anything that causes
+    problems now or later, rule violations, unproven assumptions, leftovers of an older design, and
+    performance below what it should be, with file:line and a one-line reason. When something
+    suspicious turns out to be correct, leave a short comment at that spot saying why.
+
+## Performance measurements
+
+- **The standard scene** is the boat scene's start *with* its cutscenes (no skipping, ~140 world
+  seconds): the cutscenes bring many characters, streaming and scene changes. The prison cell is
+  added for changes specific to it.
+- **Warm caches** (shader store and translation cache). A run that translates shaders during play
+  is not rated.
+- **No other load:** no builds or translations during a measurement run, and no screenshots (with
+  `VKTORY_LOCK=1`, `MEASURE=1 tools/play.sh` holds the build lock for the whole run).
+- **Interleave** before/after runs (A B B A) when the gain is small; the same binary varies by 10-20 %
+  from run to run.
+- Report fps, mean, p50/p90/p99 and max frame time, and the share of frames over 33.3 ms, from the
+  latency trace (`VKB_LAT=<file>`, read with `greenfield/tools/frec/frames.py`).
+
+## Old code vs. new code
+
+- **New code** follows every rule.
+- **Existing code** is fixed right away when a violation causes a bug or lost performance, when two
+  copies of a fact disagree, or when it hides drops.
+- **Otherwise it is fixed when touched:** whoever changes a file brings the part they touch up to the
+  rules, and splits a file that is over the limit.
+- **Standalone cleanups** only when the violation blocks current work, or the cleanup is cheap and
+  self-contained.
+
+## Reviews
+
+- **Reference review** for new code that decodes or maps D3D12 semantics (descriptors, views,
+  barriers, indirect operations, fences) and for every cache or skip of Vulkan state or calls: the
+  reviewer reads only the diff plus the matching D3D12-path / vkd3d-proton code and answers "where
+  does this deviate?". *Why:* four boundary bugs (SRV union offset, a read-only twin binding, the index
+  buffer for indirect draws, nulled unaligned views) each cost hours; a targeted review would likely
+  have caught at least two in minutes.
+- Small fixes, diagnostics, tools and learnings need no special review.
+
+## Hard constraints
+
+- Nothing from the title is ever committed (see `docs/asset-policy.md`; `cargo xtask policy`).
+- The title dump is read-only; tools never write into it.
+- No kernel parameter tuning: design within the stock limits (on the reference system the TTM/GTT
+  limit is about 16 GB).
+- Heavy jobs leave cores free: builds and whole-store shader translations use `-j 6` / `--jobs 6`
+  (the translator's default is every core, which makes the desktop lag), at low priority.
+- Screenshots of the game window only.
