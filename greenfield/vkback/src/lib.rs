@@ -4241,8 +4241,6 @@ impl Drop for VulkanBackend {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: Buf) {}
 
 /// victory-gpu `sampler::console`: the console's 27-word sampler description as the D3D12 13-word one.
 fn console_sampler(words: &[u32; 27]) -> [u32; 13] {
