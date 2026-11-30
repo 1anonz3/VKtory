@@ -19,11 +19,27 @@ symptom are not merged.
 That includes the comfortable shortcuts: no lower render resolution to gain speed, no replacement shaders for the
 title's own (only as a last resort, with a numerically identical result), no skipping work the console does.
 
+*Examples:*
+
+- **The dark prison cell.** An older path lit interiors with an ambient stand-in when the traced indirect light
+  was missing: the cell looked fine. That stand-in is not console behaviour, so it was not carried over, and the
+  cell went dark. It looked worse, but it was what the frame really computed while the ray-traced lighting was
+  broken, and it stayed dark until the actual cause was fixed. A bright cell would have hidden that bug.
+- **Correct code that flickers.** A shader-translator fix made scalar values written inside per-lane branches
+  behave as on the console (scalar instructions ignore the lane mask). The question for merging it was only "is
+  this what the hardware does?", not "does it look better?": correct code that produces a flicker is preferred
+  over code that looks right by accident.
+- **Paying for correctness.** The fix for broken distant shadows made one ray-tracing resolve shader slower (about
+  2.1 to 2.6 ms), because its branches now run across the whole wave as on the console. It was kept.
+
 ## Fail loudly
 
 A silent fallback is a hidden bug. Every clamp, default, zero, skip or "treat it as done" applied to title data is
 either documented console behaviour or a counted, logged error. A crash or a loud error that tells you where to
 look beats a quietly wrong picture.
+
+*Example:* a GPU wait on a value the renderer could not read used to count as "done". That silently skipped
+real synchronisation; it is now read correctly, and an unreadable value is a counted error.
 
 ## Measure, don't guess
 
@@ -37,6 +53,14 @@ A bug is fixed where it starts, not where it shows. And it is fixed as a class: 
 truth (for hardware behaviour, the ISA), find every member, cover or exclude each with a test. Don't add a guard or
 a check layer around a problem that can be made impossible instead; a crutch for a crutch is worse than either.
 
+*Examples:*
+
+- The distant-shadow bug was one member of a class: instructions that ignore the lane mask. An earlier fix had
+  covered scalar instructions but missed lane reads and writes (`v_readlane`/`v_writelane`). The fix lists every
+  such instruction from the ISA, and each one is covered by a test or explicitly excluded.
+- Instead of a check that build outputs were copied consistently, there is one build entry point, so the
+  inconsistency can't happen.
+
 ## Cleaner over more
 
 The cleaner design wins, even when old code has to go: legacy modes, fallback paths, duplicate implementations,
@@ -49,6 +73,10 @@ shaped for cheap ports.
 VKtory targets one system: Linux, AMD RDNA4 with RADV. That focus is what lets us use everything this hardware and
 driver offer. Work for other GPUs or operating systems is welcome only when it doesn't limit optimising for the
 target and doesn't make the code worse.
+
+*Example (where parity and practicality meet):* the console presents with vsync, and so does VKtory, but not with
+the double-buffered behaviour that drops a frame that's slightly late from 30 to 20 or 15 fps. A late frame shows at
+the next refresh, and with variable refresh rate in full screen, frames show the moment they are ready.
 
 ## Performance is correctness
 
