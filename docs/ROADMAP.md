@@ -23,7 +23,7 @@ Ground rules that apply to every item:
 | --- | --- | --- | --- |
 | Boat scene: world start with its cutscenes, every frame counted | **23.1** | mean 43.5 ms, p99 164 ms, max 382 ms | 2026-11-29, warm caches, one run; before the last change 20.9 fps, p50 34.3, p90 72.7, p99 194 ms |
 | Prison cell scene, steady state after its cutscenes | **22-23** (one slow run 19.4) | mean 42.7-45.1 ms, p90 58-61 ms | 2026-11-29, three interleaved runs |
-| House scene: free roam at the house/dock | not measured yet | | new reference scene, see "House scene: 30 fps" |
+| House scene: free roam at the house/dock | 17.4-19.1 fps standing (2026-11-30 baseline) | | renderer CPU ~55 ms/frame (index slots ~19, draw recording ~10), GPU ~43 ms/frame; see "House scene: 30 fps" |
 
 - How to reach and run each scene: `docs/SCENES.md`.
 - Goal: a stable 30 fps (every frame at or under 33.3 ms). No scene is there yet. In the boat run, about two
@@ -74,8 +74,28 @@ to translate or compile new shaders are exempt and reported separately.
 ### House scene: 30 fps
 - **Goal:** every frame at or under 33.3 ms in the house scene (free roam), warm caches; steady state while standing
   plus every frame of a short walk counted.
-- **Known:** not measured yet. Start with a baseline run and the frame flight recorder's ranking of the slowest
-  frames (`docs/tools.md`). The "black world after long sessions" report came from this area.
+- **Known (baseline 2026-11-30, standing, warm caches, 150 s):** 55.7 ms mean (p99 113), 99 % of frames over the line.
+  Both walls are above 33.3 ms: renderer CPU ~55 ms a frame (index slot reads at Execute ~19 ms, draw/dispatch
+  recording ~10, run_list ~7, slot reads in lists ~6) and GPU ~43 ms a frame. Frames get slower the longer the run
+  goes (5-35 s: 52.4 ms, renderer 45.6; 100-150 s: 57.4 ms, renderer 54.8), mostly in the slot reads and recording.
+- **Reference view: the city (maintainer 2026-11-30).** The first seconds of the house save look at the city; that is the
+  hard case and the target, not the water view. Baseline, world 2-4 s: 77.8 ms (12.9 fps). Three walls run side by
+  side and each must get under 33.3 ms:
+  - renderer thread (vkback) 65 ms: index slot reads at Execute 25 ms, draw/dispatch recording 14.5, run_list +
+    in-list slot reads ~15. Fix shape: reuse a slot's resolution across frames unless the title wrote it (today slots
+    that are not views are resolved again every frame); shrink the work, threads alone did not help (prison30).
+  - GPU 50 ms: per-pass split of the city view still missing (prison: RT/GI compute largest).
+  - title thread ~50 ms CPU a frame, part of it ours (victory_gpu record, `slot_dedupable`, `SentSlots::send`):
+    ours-vs-game split still missing.
+- **Next steps, in order:** (1) one measuring run of the house city view: gpuprof armed for world 2-4 s
+  (`VKB_FREC_ARM`), perf on the title thread; gives the GPU pass list and the title-thread split. (2) Up to three
+  agents, one per wall: index slot reuse first (largest, best understood), then the GPU passes, then the
+  title-thread recording.
+- **Lead: the creep over time.** Find what grows while the player stands still (slot counts, tables, caches): it
+  costs ~5 ms a frame over two minutes, and may be what the black-world report after long sessions is about. The "black world after long sessions" report came from this area.
+  Also seen in normal play (2026-11-30, own save, three minutes of free roam): 18.9 -> 14.5 fps. Most of it is the
+  scene (5.5k -> 7.5k draws a frame), but the cost per draw grew too: renderer 8.5 -> 10.7 ms and GPU 8.0 -> 9.1 ms
+  per 1000 draws.
 - **Start:** `docs/SCENES.md`, `tools/frec/frames.py`, `docs/learnings/boat30.md` (method).
 
 ### Remaps during streaming: GPU binds
@@ -260,9 +280,16 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/umem/src/loud.rs`, `crates/victory-hle/src/loud.rs`, `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/loud-fail.md`.
 
-### Boat scene intermittently shows no world
-- **Goal:** find why some boat runs show a few frames with only one draw (looks like a mission fail and retry).
-- **Known:** about 1 in 5 gate runs; not proven to be new. The frame flight recorder should catch it.
+### The title drops to one draw a frame (boat runs, after a cutscene)
+- **Goal:** find why the title sometimes draws only one draw a frame (a black screen) and, once, never leaves it.
+- **Known:**
+  - Boat: about 1 in 5 gate runs show a few such frames (looks like a mission fail and retry); not proven to be new.
+  - Free play, 2026-11-30: at the end of a cutscene, where control goes to the character, the title went to one draw
+    a frame at a steady 30 fps and stayed black for 32 s until the window was closed. The renderer was healthy (all
+    fences reached, no waits, no warnings). Reloading the same save went through: one second of one-draw frames, then
+    normal. So the title waits on something at that handoff (streaming, an async call, audio?).
+  - Lead: the XAsync completion race fixed in the cool_fox fork is present in ours (see the fork notes).
+- **Next time it hangs:** keep the game open and take thread stack dumps of the title: they show what it waits on.
 - **Start:** `greenfield/tools/frec/frames.py`, `docs/learnings/boat30.md`.
 
 ### Player voice silent in phone calls
@@ -270,7 +297,12 @@ to translate or compile new shaders are exempt and reported separately.
 - **Known:** caller voice and ring tones play; no audio warning in the log. Hypothesis: the call voice goes through
   a DSP effect (phone filter submix) or a speech decode path that is not served. Log every audio coprocessor command
   kind and DSP effect setup around a call.
-- **Start:** `crates/victory-hle/src/modules/audio.rs`.
+- **Lead (fork sync 2026-11-30):** our DSP module (`dsp.rs`) completes every convolution with silence, and another
+  fork found that the world's speakers (TVs, phone calls) go through those convolutions alone; computing mono
+  1024-frame convolutions brought them back there. Do it our way: the output scaling comes from the hardware's
+  definition or a console reference, never tuned by ear; the kinds still not computed (stereo, 512-frame, other
+  transforms) fail loudly instead of returning silence. Reverb returns are dry for the same reason.
+- **Start:** `crates/victory-hle/src/modules/dsp.rs`, then `audio.rs`.
 
 ---
 

@@ -107,3 +107,62 @@ lookups with denormal direction components (reflections/sky on exact axis direct
 detile: streamed textures from memory outside umem that came up empty or stale after `hold_from` should now fill. Grep
 vk.log for the `held_refills` / `images from a level above 0` counters, A vs B. No before PNGs: no CPU decode differs on
 the game's data (BC7) and the held path needs live title memory.
+
+## Fork sync 2026-11-30 (maintainer, read only)
+
+Remote `foxhound` added (github.com/readmet3xt-lab/foxhound, maintainer 2026-11-30). avatarmanz and belobug answer
+"repository not found" (deleted or private); their local refs stay. Since the last fetch only trustno1 moved
+(716a0c99d..41adb5516, 13 commits); origin, fxceless, dexnom, texbirds, slaktarn: nothing newer than 11-28.
+
+**foxhound** = a D3D12 fork of origin at ffe310eb2 plus 46 commits (11-28..11-30): launcher, DLSS, FSR 3 frame
+generation, NVIDIA/32-lane shader work, texture pool. Mostly D3D12- or other-card-only. What matters here:
+- **4349ab56e (v0.8 squash), victory-hle dsp.rs + dsp/convolve.rs:** mono 1024-frame convolutions computed: reverb
+  and the world's speakers (TVs, phone calls), whose sound goes through the DSP alone. greenfield's dsp.rs still
+  outputs silence, so phone calls/TVs are silent here. Port candidate (queue row dsp-convolve). NOT portable as is:
+  its gain (x2 over the textbook 1/2048) was set "by ear" (rule 30, PHILOSOPHY): the scaling must come from the
+  hardware's definition or a console reference, or be the textbook value with the doubt recorded.
+- 6c67166d4 (v0.8.1 squash): xasync.rs (+113), display.rs, fidelityfx.rs changes; "fewer crashes": read xasync
+  for a correctness fix before anything else.
+- 7e776fd61 ocean height map SW_64KB_R_X read-back tiling (port of DoubleGhosty/cool_fox d9f3ea6f8, another fork,
+  not a remote): D3D12 read-back path; greenfield has its own SW_64KB_R_X equation (victory-formats xor.rs). Hint only.
+- Not relevant (wave32 / NVIDIA hosts): 4ec928a61 particle emitters widened, 85b56b990 water on 32-lane cards,
+  03ab73969 NVIDIA float forms.
+
+**trustno1** new: write-watch/refresh perf (897b0f924 refused ranges kept 64 frames, 9780f5c46 page parts coalesced
+into copy runs, 36c23d49d small copies by SSE2 in the fault range, abf4fe079 parallel small copy runs): D3D12
+write-watch path; ideas for boat30's copy/flush cost only (rule 30: measure here). 0ba02ea2e start crash at
++0x247af2d on monitors below 1440 lines or taller than 16:9 (native-size); 32b386699 warm-up with a short list.
+
+### cool_fox (remote `coolfox`, added 2026-11-30, maintainer)
+
+github.com/DoubleGhosty/cool_fox: D3D12 fork of origin at ffe310eb2 (11-24) with 610 own commits to 11-30; 283 of
+them are in neither foxhound nor trustno1 (by patch-id): <scratch>/uprev/coolfox-only-1130.txt, the 103 touching
+victory-hle/formats/loader/shader with subjects in coolfox-only-shared-1130.txt. Much is wave32-host, NVIDIA,
+upscaler or launcher work (not ours). presence.py finds almost none of the rest on greenfield (0-26%), but our
+translator differs, so presence is only a first filter: an agent reviews by code (queue row coolfox-review).
+Candidates worth reading first (rule 30: correctness shown, not "looks right"):
+- 2fa85affc Shader: preserve EXEC on stores behind wave-wide SCC branches (+wave64 test). Same class as our
+  wave-wide v_writelane work (distshadow, rows wavewide-desc / distshadow-residue).
+- 87ed9d30e round full-width unsigned integer conversions once (#2186); 13e600dfb f16 inline constants in whole-wave
+  v_add_f16; 200319b9f VALU scalar destination past the registers refused at decode; cb1468d89 deferred lane-mask
+  exchange ordered at its definition; 22479d78f a pair half written in the join block is no join (#111);
+  1febfd8f9 / f7d5b50f9 one back edge per loop header; caec50304, 0e525f12f, 5b7c5aed7 undefined/zero query and
+  swizzle results; 7fbf561c3 interpolation modes per signature row, mesh outputs take the title's modes.
+- HLE: XAsync publishes the final status before removing a completed call (race); loader multi-buffer reachable
+  stubs for clzero loops; "Know the title's placeholders where Wine cannot tell"; Linux/Proton prologue 1.5 s ->
+  0.2 s a frame; DSP convolver (11-28, likely the source of foxhound's 4349ab56e).
+
+### Whiplash (zip snapshot, reviewed 2026-11-30)
+
+Review: <scratch>/forks/whiplash/whiplash-review.md (Haiku, checked by the maintainer). AMD tree = avatarmanz
+cd8dfc06 + 42 files (+6,091/-150). No must-port. The 16-byte BVH node-read alignment fix repairs a vector load their
+branch added; ours reads nodes as 4-byte dword loads (intersect.rs ~284), not affected. Ideas only: per-copy memory
+waterfall (vs our memory_flat), hardware RayQuery experiment (zero rays traced). Their docs: the title's RT is compute
+traversal with only the node test in hardware; compacted-size read-back race open in their tree.
+
+### cool_fox triage checked (2026-11-30)
+<scratch>/uprev/coolfox-triage.md (Haiku). Maintainer check: XAsync completion race (9a430e071) is real and present
+in ours (xasync.rs `is_current`, `done: bool`): small HLE port. Lane-mask SCC branches split per lane (34e99a33b,
+9a4aa8d3e, 2fa85affc): our translator splits per lane too (what distshadow narrowed for v_writelane); needs a real
+look, same family as wavewide-desc/distshadow-residue. One back edge per loop header (1febfd8f9): probably moot (all
+19,112 store shaders translate through dxil-spirv without a hang), robustness only.
