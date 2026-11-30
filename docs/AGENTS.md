@@ -175,7 +175,7 @@ the platform layer, not emulation.
     When something went wrong although a rule or learning already covered it, say in the pull request
     why it was missed (not found, too vague, in the wrong place, a check that passed anyway) and propose
     the fix for that too.
-29. **Report what you find outside your change** in the pull request or an issue: anything that causes
+29. **Report what you find outside your change in an issue**, one issue per finding: anything that causes
     problems now or later, rule violations, unproven assumptions, leftovers of an older design, and
     performance below what it should be, with file:line and a one-line reason. When something
     suspicious turns out to be correct, leave a short comment at that spot saying why.
@@ -183,8 +183,10 @@ the platform layer, not emulation.
     same way; a hand-made table derived from the game; a patch of game code; two versions of the same
     code; a check that passes while the rule it guards is broken. Look at such a thing right away, and
     ask first whether it should exist at all, before how to make it work.
-    A finding counts as reported only in an issue or a pull request description: a code comment or a
-    learning alone gets lost. Maintainers turn each one into a docs/TASKS.md item, an issue or an answer.
+    A finding counts as reported only in an issue: a pull request description is buried once the pull
+    request is merged, and a code comment or a learning alone gets lost. Link the issue from your pull
+    request when you found it there. Maintainers answer each issue and, when it needs work, turn it into a
+    docs/TASKS.md item (the reply links the commit).
     Anything known to be incorrect (a loud error that fires, a wrong value, a gap) has a docs/TASKS.md item
     or an open issue that names it by its searchable text; a learning explains it but does not own it.
     Before you design around a limit, check that the limit is real in today's code.
@@ -197,8 +199,8 @@ the platform layer, not emulation.
     `VK_LAYER_KHRONOS_validation` with core checks, thread safety and shader checks, errors only (`docs/tools.md`,
     "Vulkan validation run"). Every distinct error (VUID) it reports must be on the list in the docs/TASKS.md item
     "Vulkan validation errors"; a new one blocks the merge until it is fixed. If an unlisted error also shows on the
-    base commit on your machine (another GPU or driver may report more), it goes on the list instead and is not
-    your change's fault. The pull request names the distinct errors found. A fix of a listed error removes its
+    base commit on your machine (another GPU or driver may report more), open an issue with the error and your
+    GPU and driver; maintainers add it to the list, and it is not your change's fault. The pull request names the distinct errors found. A fix of a listed error removes its
     line from docs/TASKS.md in the same pull request. *Why:* RADV accepts much invalid usage, so a run that looks
     right proves nothing.
 
