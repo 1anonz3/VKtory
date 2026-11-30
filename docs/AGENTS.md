@@ -225,6 +225,9 @@ the platform layer, not emulation.
 - **The standard scene** is the boat scene's start *with* its cutscenes (no skipping, ~140 world
   seconds): the cutscenes bring many characters, streaming and scene changes. The prison cell is
   added for changes specific to it.
+- **The house scene is no performance scene:** after a while its view switches on its own and the views
+  cost differently, so two house runs do not compare 1:1. It is the validation-run scene; its fps is a
+  smoke check only.
 - **Warm caches** (shader store and translation cache). A run that translates shaders during play
   is not rated.
 - **No other load:** no builds or translations during a measurement run, and no screenshots (with
