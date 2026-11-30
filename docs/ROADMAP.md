@@ -297,6 +297,20 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** the validation run in `docs/tools.md` ("Vulkan validation run"); `greenfield/vkback/src/dev.rs`
   (device features), `greenfield/vkback/src/layout.rs`, `greenfield/vkback/src/present.rs`.
 
+### Pool-empty asserts patched away
+- **Goal:** the title's pools never run full, so the loader no longer has to silence the title's own "pool empty"
+  check; the patch, its switch and its site list are deleted.
+- **Known:** when one of the title's fixed-size pools has no free slot, the title stops on an `int3`. With
+  `VICTORY_POOL_NO_ASSERT=1` (set by every run setup today) the loader turns those `int3`s into NOPs, so a full
+  pool returns null instead: two sites named in the loader plus 2,622 inlined allocator copies, which need a
+  per-build site list. This hides a title assert (AGENTS.md: a crash beats a good-looking wrong run), and a
+  caller that does not expect null may fault later. The fill it was made for (`INSTANCE_LIST` at 45000/45000 in
+  the opening cutscene, ~frame 950) came from the old D3D12 host dropping culling work, which this renderer no
+  longer has. Step 1: count the sites hit instead of patching them (boat with cutscenes, house); if no pool
+  fills, delete everything. If one does, find why (on the console it does not) and fix that; a stopgap that
+  stays meanwhile finds the sites in the loaded executable itself instead of reading a list.
+- **Start:** `crates/victory-loader/src/hooks.rs` (`disarm_pool_asserts`, `POOL_ASSERTS`).
+
 ### Pipeline and view state gaps
 - **Goal:** apply every pipeline and view state the title sets, or count it loudly.
 - **Known:** an audit listed state the old D3D12 path applied that vkback did not: depth bounds, alpha to coverage,
@@ -512,7 +526,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** players get the BCPack format tables (`VICTORY_BCPACK_TABLES`) without anything shipping in the repo.
 - **Known:** the decoder needs the format's constant tables (entropy models, rank tables, BC7 control words,
   dictionaries); they are not in this repository (docs/asset-policy.md). A raw search of the title's executable
-  and DLLs did not find them as one block; they may sit in the console OS's decoder or be stored differently.
+  and DLLs did not find them as one block. A piecewise search (2026-11-30: the 30 distinctive 32-byte windows of
+  the table file, also widened to 32 bits and byte-swapped) found none of them in the executable or any DLL: the
+  title carries no BCPack decoder. `gameos.xvd`, the console OS image, is an encrypted XVD (header flags; 8.0
+  bits/byte), so it cannot be searched without console keys. On the console the decode may run in the hardware
+  decompression block. The remaining source is the GDK's BCPack tools, available only to GDK licensees.
 - **Start:** `crates/victory-formats/src/bcpack.rs` (`Tables::parse` documents the file layout).
 
 ### Picture gate
