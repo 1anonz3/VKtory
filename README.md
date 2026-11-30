@@ -155,6 +155,12 @@ whether something would be accepted.
 **Expect slow answers.** This is a one-person project. Issues and pull requests can sit without a reply for
 days; that is not a rejection.
 
+**Keep the game out of issues, pull requests and comments.** No screenshots, videos, game files, shader dumps
+or captures, and no story, characters, places or other game content. Describe problems technically: the scene
+("the boat start", "the prison cell"), what renders wrong, frame times, logs with our own messages. Technical
+identifiers our tools print (shader hashes, pass and shader names) are fine. Posts that break this get edited or
+removed.
+
 What keeps a fork mergeable:
 
 1. Read [docs/AGENTS.md](docs/AGENTS.md). It holds the codebase rules (for people and coding agents
