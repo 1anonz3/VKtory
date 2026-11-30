@@ -203,6 +203,11 @@ the platform layer, not emulation.
 32. **Ask for the tool you are missing.** When a tool, data or access would make the work clearly easier
     (a debugger, a capture tool, a test harness, a script), say so in an issue instead of working around
     its absence.
+33. **Less code wins: no second path for a case that cannot happen.** Don't add a fallback, spill path
+    or alternative branch for input the console or D3D12's limits cannot produce (more than 64 root
+    parameters or root constant words, more than 8 render targets, ...): such input is broken and fails
+    loudly (rule 9), with a message that says the path is missing on purpose and names the limit
+    (vkback `listrec::beyond_d3d12`). Between two correct versions, prefer the one with fewer code paths.
 
 ## Performance measurements
 

@@ -442,3 +442,19 @@ maintainer from reports; the owning or next agent fills in the exact commands.
 - **Limits:** (a) wrong results, never in a run (translate-dir refuses it with --fingerprint); static counts only.
   (b-d) NEVER above 1 TiB per sparse buffer (16-128 TiB took tens of seconds or failed and coincided with display
   corruption). (e) bind logs have no memory offsets, so the ceiling is title-address-only.
+
+### Frames on the display and the VRR state (present-pacing)
+- **Answers:** when each presented frame reached the display (latency from vkQueuePresent, interval spread), whether
+  vkQueuePresent itself waits, and whether KWin drives the 165 Hz screen with VRR during a run.
+- **Run:** any run with `VKB_LAT` (run2.sh sets it): vkback writes `onscreen <present id> <us since vkQueuePresent>`
+  (thread `vkback-shown`, present.rs `shown`) and `qpcall <id> <us>`; `frames.py <run>` prints "on the display
+  (onscreen)", "intervals in refreshes" (REFRESH_HZ, default 164.96) and "vkQueuePresent call". VRR:
+  `<scratch>/present-pacing/vrrwatch.sh <run-dir> [secs]` (start it before the run; it waits for the game) logs the
+  2560x1440 CRTC's VRR_ENABLED via `modetest -M amdgpu -p` (read-only, no root, ~10 ms a call) and the X active
+  window (`xprop -root _NET_ACTIVE_WINDOW`, 0x0 = a Wayland window has focus) into `<run>/vrr.txt`.
+- **Where:** vkback present.rs (`shown`, `Queued::run`), umem lib.rs enables VK_KHR_present_id/present_wait
+  (`has_present_wait`), greenfield/tools/frec/frames.py.
+- **Cost:** one waiting thread and a trace line per present; none without VKB_LAT.
+- **Limits:** on Xwayland the present-complete times carry ms of jitter (not refresh-locked even at fixed 165 Hz), so
+  they cannot show VRR cadence; vrrwatch.sh does. Runs from before 2026-11-30 (bin1) named the event `shown`, which
+  clashes with live.rs's `shown`: <scratch>/present-pacing/fixshown.py renames them.
