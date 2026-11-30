@@ -183,7 +183,13 @@ to translate or compile new shaders are exempt and reported separately.
   title and our HLE read it through cached views at load. Planned: GTT master plus VRAM replica for pages the CPU
   rarely reads. Outside measurements (issue #9, another fork on a 9070): the 192 MB `0x280` pool is read by the CPU
   every frame (moving it to VRAM cost 36 -> 8.5 fps there), so it stays in GTT with at most a replica; of the main
-  pool 1,988 MB were never touched by the CPU and 4,248 MB were, which supports moving pages on first CPU touch. The image arena keeps 1.7-2.2 GB free inside its blocks (largest free range 138-256 MB), and
+  pool 1,988 MB were never touched by the CPU and 4,248 MB were, which supports moving pages on first CPU touch. The same reporter then built GTT master + VRAM replica in their fork (issue #17, prison cell, 9070): GPU-only
+  VRAM copies of pool pages the CPU never touched, the CPU keeps the RAM page, the card's view goes back to RAM on the
+  first CPU access. +16-21 % at 1080p/1440p (34.9 -> 42.2 fps), about 3 ms a frame per GB moved, nothing at 4K (no VRAM
+  left). Free VRAM is the limit: in the open world ~1.4 GB fit (+5-9 %), with tens of thousands of pages a minute going
+  back because DirectStorage rewrites them. The untouched pages are scattered (no 64 MB block without a CPU-touched
+  page), so the replica works per 64 KiB page. Open there: in ~4 % of returns the RAM page had changed before their
+  own write. The image arena keeps 1.7-2.2 GB free inside its blocks (largest free range 138-256 MB), and
   texture copies duplicate ~1.8 GB of title bytes.
 - **Start:** `greenfield/umem/src/lib.rs`, `crates/victory-hle/src/modules/umem.rs` (`TITLE_VRAM_MAX`),
   `greenfield/vkback/src/arena.rs`, `greenfield/vkback/src/residency.rs`; `docs/learnings/memory-placement.md`,
