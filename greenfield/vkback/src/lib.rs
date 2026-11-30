@@ -233,7 +233,7 @@ struct PartPipe {
 struct PendingWrite {
     buf: vk::Buffer,
     off: u64,
-    data: [u8; 32],
+    data: [u8; DESC_MAX],
     len: u8,
 }
 
@@ -1084,7 +1084,7 @@ impl VulkanBackend {
             // An Execute's slots made aside: behind the helper's jobs, in order (`descjob`).
             if self.collecting() {
                 if let Some(sel) = self.sel_of(buf) {
-                    let mut data = [0u8; 32];
+                    let mut data = [0u8; DESC_MAX];
                     data[..bytes.len()].copy_from_slice(bytes);
                     self.desc_job(descjob::Job::Bytes { sel, len: bytes.len() as u8, off, data });
                     return;
@@ -1108,7 +1108,7 @@ impl VulkanBackend {
                 return;
             }
         }
-        let mut data = [0u8; 32];
+        let mut data = [0u8; DESC_MAX];
         data[..bytes.len()].copy_from_slice(bytes);
         self.pending.push(PendingWrite { buf, off, data, len: bytes.len() as u8 });
     }
@@ -3266,17 +3266,20 @@ impl VulkanBackend {
     }
 }
 
-/// A descriptor blob (at most 32 bytes here), without a heap allocation per descriptor.
+/// Largest descriptor any binding writes (RDNA2 RADV: sampled image 64 bytes; RDNA4: 32).
+pub(crate) const DESC_MAX: usize = 64;
+
+/// A descriptor blob (at most [`DESC_MAX`] bytes), without a heap allocation per descriptor.
 #[derive(Clone, Copy)]
 struct Blob {
-    data: [u8; 32],
+    data: [u8; DESC_MAX],
     len: usize,
 }
 
 impl Blob {
     fn new(len: u64) -> Blob {
-        assert!(len <= 32, "descriptor of {len} bytes");
-        Blob { data: [0; 32], len: len as usize }
+        assert!(len <= DESC_MAX as u64, "descriptor of {len} bytes");
+        Blob { data: [0; DESC_MAX], len: len as usize }
     }
 }
 

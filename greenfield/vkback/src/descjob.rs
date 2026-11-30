@@ -69,7 +69,7 @@ pub(crate) struct BufJob {
 #[derive(Clone, Copy)]
 pub(crate) enum Job {
     /// Bytes at an offset of buffer `sel` (0 resources, 1 samplers, 2 stride table).
-    Bytes { sel: u8, len: u8, off: u64, data: [u8; 32] },
+    Bytes { sel: u8, len: u8, off: u64, data: [u8; crate::DESC_MAX] },
     /// Null descriptors in every binding of the slot and its raw twin (`write_null_slot`).
     Null(u32),
     Buf(BufJob),
@@ -668,7 +668,7 @@ mod tests {
     use super::*;
 
     fn bytes(off: u64) -> Job {
-        Job::Bytes { sel: 0, len: 1, off, data: [0; 32] }
+        Job::Bytes { sel: 0, len: 1, off, data: [0; crate::DESC_MAX] }
     }
 
     /// Audit A0: a batch sent in the middle of an Execute (a setup flush) must not send the
