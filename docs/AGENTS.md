@@ -181,6 +181,8 @@ the platform layer, not emulation.
     ask first whether it should exist at all, before how to make it work.
     A finding counts as reported only in an issue or a pull request description: a code comment or a
     learning alone gets lost. Maintainers turn each one into a docs/TASKS.md item, an issue or an answer.
+    Anything known to be incorrect (a loud error that fires, a wrong value, a gap) has a docs/TASKS.md item
+    or an open issue that names it by its searchable text; a learning explains it but does not own it.
     Before you design around a limit, check that the limit is real in today's code.
 
 30. **A change to code that talks to Vulkan passes a validation run with no new errors.** This covers every

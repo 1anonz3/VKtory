@@ -339,6 +339,17 @@ to translate or compile new shaders are exempt and reported separately.
   first error with a stack. Next: run both reference scenes under strict mode, rank what fires, fix the causes.
   `XMemGetWorkingSetStatistics` is suspected to over-report the title's usage ~2x, which could change the title's
   own streaming or LOD choices.
+- **Errors that fire today** (a normal play run, prison save, 2026-11-30; each needs its cause found and fixed, or
+  shown to be what the console does and turned into a note):
+  - "buffer view not on 4 bytes over no title memory (null)": 16 logged. Views at addresses in pages the title
+    never mapped, or mapped a minute later (words with a zeroed low dword).
+  - "buffer view not on 4 bytes past its title memory (tail reads 0)": 4 logged. An unaligned view whose tail runs
+    past the title memory it starts in; cause not looked at yet.
+  - "buffer view of an unknown buffer": 2 logged. A view of a buffer the renderer has no record of.
+  - "memory copy over memory that is not committed": seen in the house scene. A copy whose range includes
+    uncommitted title memory.
+  - "pipeline with a program whose lane branches stayed per lane": owned by "Wave-wide regions with per-path
+    descriptors" below.
 - **Start:** `greenfield/umem/src/loud.rs`, `crates/victory-hle/src/loud.rs`, `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/loud-fail.md`.
 
@@ -409,7 +420,8 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** the game uses 5 of them: `CS_RaytracingResolve` (two variants), `CS_AlphTransmissionPrefilterMip`,
   `CS_Alpha_Schedule`, `CS_ProjDecalResolve_Scalarized`. Cause: resource tracking prunes descriptor phis by the
   lanes that reach an access, but in a wave-wide region every lane reaches every block. Each pipeline built from
-  such a program is counted at run time. Fix: guard-aware reach in resource tracking plus waterfall detection. Fold
+  such a program is counted at run time (loud error "pipeline with a program whose lane branches stayed per lane").
+  Fix: guard-aware reach in resource tracking plus waterfall detection. Fold
   this into the new translator if that starts first.
 - **Start:** `crates/victory-shader/src/resource.rs`, `crates/victory-shader/src/emit/`;
   `docs/learnings/distshadow.md`.
