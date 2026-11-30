@@ -3788,21 +3788,23 @@ impl Backend for VulkanBackend {
         self.census_copy_dst(dst);
         self.gpu_wrote(dst);
         self.twin_copy_use(dst, src);
+        if dst == src {
+            // D3D12 requires two different resources; a copy onto itself leaves the bytes as they were, so skipping it is the
+            // console's result (Vulkan rejects the overlap, VUID-vkCmdCopyImage-pRegions-00124). Loud: the title broke the rule.
+            self.fail("CopyResource onto itself (skipped: the result is unchanged bytes)", || format!("{dst:#x}"));
+            return;
+        }
         let Some(cb) = self.cb else { return };
         let cb = self.pre_op(cb, "op: copy");
         if let (Some(&(db, dsz)), Some(&(sb, ssz))) = (self.buffers.get(&dst), self.buffers.get(&src)) {
             self.copy_memory_range(cb, db, sb, dsz.min(ssz));
             return;
         }
-        let (Some(d), Some(s)) = (self.images.get(&dst), self.images.get(&src)) else {
-            self.fail("CopyResource of unknown resources", || format!("{dst:#x} <- {src:#x}"));
-            return;
-        };
         let ext = |i: &Img| match i.desc.dimension {
             4 => vk::Extent3D { width: i.desc.width as u32, height: i.desc.height, depth: u32::from(i.desc.depth_or_array) },
             _ => vk::Extent3D { width: i.desc.width as u32, height: i.desc.height.max(1), depth: 1 },
         };
-        let (Some(&d), Some(&s)) = (self.images.get(&dst), self.images.get(&src)) else { return };
+        let (Some(&d), Some(&s)) = (self.images.get(&dst), self.images.get(&src)) else { self.fail("CopyResource of unknown resources", || format!("{dst:#x} <- {src:#x}")); return; };
         if d.depth != s.depth {
             // Depth with colour: each mip and layer of the depth plane through a buffer (copysub.rs).
             for n in 0..d.mips.min(s.mips) * d.layers.min(s.layers) {
