@@ -166,3 +166,27 @@ in ours (xasync.rs `is_current`, `done: bool`): small HLE port. Lane-mask SCC br
 9a4aa8d3e, 2fa85affc): our translator splits per lane too (what distshadow narrowed for v_writelane); needs a real
 look, same family as wavewide-desc/distshadow-residue. One back edge per loop header (1febfd8f9): probably moot (all
 19,112 store shaders translate through dxil-spirv without a hang), robustness only.
+
+## Native D3D12 measurements (Marvisak/VIctory#3703, comment 2026-11-29, RTX 4090, Windows; read 2026-11-30)
+
+Standalone D3D12 tests plus title runs from upstream's unified-memory RFC. NVIDIA/Windows numbers, so hints for us,
+not facts about RADV. What maps onto our Vulkan/umem setup:
+- **Tile mapping cost is per call, not per tile:** one `UpdateTileMappings` with K regions is 6-24x cheaper on the
+  card than K calls (256 calls 39-55 ms card time vs 1.6-3.5 ms batched). Our analogue is `vkQueueBindSparse`
+  (umem's bind flushes: tens of thousands per run, binds merged per flush). Worth one microbench on RADV: cost per
+  call against binds per call, then decide whether flushes should merge across more remaps (roadmap "Remaps during
+  streaming: GPU binds").
+- **Where bytes live:** card reads 865 GB/s from VRAM (and from the VRAM-backed upload heap) vs ~20 GB/s from host
+  RAM; **shader stores 134 GB/s vs 0.7 GB/s**. If any GPU-written title memory still sits in GTT on our side, that
+  is a large cost: check how much shader-written title memory is in GTT (roadmap "Memory placement: VRAM vs GTT",
+  GTT master + VRAM replica plan; C2 already took the CPU view off GPU-only memory).
+- **CPU reads of VRAM-backed CPU-visible memory are ~0.045 GB/s** (block copy), ~6 MB/s dword by dword: same finding
+  as ours when the whole pool went to VRAM and boot became unusable. Only CPU-write-only memory belongs there.
+- **Copy-back readers (D3D12 path only):** of copied-back pages the title touched ~7%, ~77% only the layer's own
+  code, ~16% nobody. We have no copy-back; nothing to port.
+- **Same physical pages at two CPU addresses** (147,768 mapping calls in one run): umem already handles this
+  (CopyPageMappings, one page at many addresses).
+  For the planned GTT master + VRAM replica it matters again: the replica must follow the physical page, so a CPU
+  write through either address marks the same replica stale.
+- **RAM speed:** DDR4-2133 -> 3200 took ~32% off their frame time with no code change. Name RAM speed with any
+  performance number (README contributing rule 4 asks for the machine).

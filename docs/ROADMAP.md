@@ -3,7 +3,7 @@
 Open work for contributors, grouped by area. Each item has a goal, what is already known, and where to start.
 Measurements and the reasoning behind them live in `docs/learnings/`; read the "Current state" section of the
 topic file before you start. Every number below was measured on the reference system (AMD RX 9070 XT / RDNA4,
-16 GB VRAM, 31 GB RAM, Mesa/RADV 26.3, Linux, KWin/Wayland via Xwayland, Proton 11), unless noted. Re-measure on
+16 GB VRAM, Ryzen 7 5800X, 32 GB DDR4-3600 CL18 (2x16 GB), Mesa/RADV 26.3, Linux, KWin/Wayland via Xwayland, Proton 11), unless noted. Re-measure on
 other hardware before you rely on one.
 
 Ground rules that apply to every item:
@@ -316,7 +316,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** fresh architecture; clean, correct parts of victory-shader may be copied in. Design requirements:
   buffer device addresses for title memory (the flat title window); a first-class wave/EXEC model, where every
   instruction class that ignores EXEC (lane writes/reads, DPP, swizzles) is either covered or excluded by a test;
-  wave-wide regions with per-path descriptors (see below). Steps: (1) design doc covering IR, wave model, address
+  wave-wide regions with per-path descriptors (see below); the console's 64-lane wave is a property of the IR,
+  not of the host, and every cross-lane operation and lane mask goes through one lowering step, so wave64 emulation
+  on 32-lane hosts (NVIDIA, Intel Arc) can be added later as a second lowering without re-architecting. The RDNA4
+  wave64 path pays nothing for it, and none of it is built now (issues #1, #3). Steps: (1) design doc covering IR, wave model, address
   model and test plan; (2) skeleton, ray-tracing walkers first; (3) full store coverage plus on-card tests; (4) the
   old translator stays only as a differential reference; (5) switch over and delete the old crate and dxil-spirv.
   Not started; planned after the 30 fps work.

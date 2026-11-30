@@ -94,7 +94,8 @@ Fixes for NVIDIA or other GPUs, other drivers, or a Windows port are welcome **o
 limit how far the code can be optimised for the target system and do not make the code worse or
 messier. Changes that add vendor branches through hot paths, lowest-common-denominator designs,
 abstraction layers for other platforms, or extra maintenance burden on the target path will not be
-merged, however useful they are elsewhere. If in doubt, open an issue first and describe the change.
+merged, however useful they are elsewhere. Work on other platforms happens in your own fork first (see
+[Contributing](#contributing)).
 
 ## Building
 
@@ -145,18 +146,28 @@ switch (`VKB_*`, `UMEM_*`, `VICTORY_*`) is documented where it is read, and list
 
 ## Contributing
 
-1. Pick an item from [docs/ROADMAP.md](docs/ROADMAP.md), or open an issue for a bug you can show.
-2. Read [docs/AGENTS.md](docs/AGENTS.md). It holds the codebase rules (for people and coding agents
+**Don't ask for permission first: fork, build it, and show it working.** Pick an item from
+[docs/ROADMAP.md](docs/ROADMAP.md) or anything else you want to work on, including NVIDIA, Intel or Windows
+support, and do it in your own fork. Once you have something that works and is measured, open a pull request
+and we talk about merging it. Issues are for bugs you can show and findings you measured, not for asking
+whether something would be accepted.
+
+**Expect slow answers.** This is a one-person project. Issues and pull requests can sit without a reply for
+days; that is not a rejection.
+
+What keeps a fork mergeable:
+
+1. Read [docs/AGENTS.md](docs/AGENTS.md). It holds the codebase rules (for people and coding agents
    alike), each with the incident behind it, and the learnings index in
    [docs/learnings/](docs/learnings/README.md).
-3. **One topic per pull request.** Two unrelated fixes are two pull requests.
-4. **Performance claims need measurements:** the standard scene, before and after, interleaved runs
+2. **One topic per pull request.** Two unrelated fixes are two pull requests.
+3. **Performance claims need measurements:** the standard scene, before and after, interleaved runs
    (A B B A), frame-time statistics from the latency trace (`VKB_LAT`, read with
    `greenfield/tools/frec/frames.py`), and the machine you measured on. Changes that touch what is
    drawn need before/after screenshots at fixed points.
-5. **The console is the reference.** A fix names the console behaviour it reproduces. A change whose
+4. **The console is the reference.** A fix names the console behaviour it reproduces. A change whose
    only evidence is "it looks better" is not a fix.
-6. Never commit anything from the title: no game files, shaders, captures, dumps or saves. `cargo
+5. Never commit anything from the title: no game files, shaders, captures, dumps or saves. `cargo
    xtask policy` checks the tree.
 
 Issues and pull requests go to the project page: https://github.com/vktory6/VKtory
