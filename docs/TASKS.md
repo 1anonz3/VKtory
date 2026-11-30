@@ -377,6 +377,10 @@ to translate or compile new shaders are exempt and reported separately.
   - "buffer view not on 4 bytes past its title memory (tail reads 0)": 4 logged. An unaligned view whose tail runs
     past the title memory it starts in; cause not looked at yet.
   - "buffer view of an unknown buffer": 2 logged. A view of a buffer the renderer has no record of.
+  - "view of a resource without an image": 63 logged in one prison session on 2026-12-01, 51-141 in sessions on
+    2026-11-30 (none in the house validation runs). A view names a resource destroyed tens of ms to seconds earlier
+    (the message says when). Open: the title using a view of a destroyed resource, or our destroy order (see
+    "Destroy order"); check which before handling it.
   - "memory copy over memory that is not committed": seen in the house scene. A copy whose range includes
     uncommitted title memory.
   - "pipeline with a program whose lane branches stayed per lane": owned by "Wave-wide regions with per-path
