@@ -172,19 +172,6 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `crates/victory-shader/src/emit/intersect.rs`, `crates/victory-shader/src/bvh.rs`, Mesa
   `src/compiler/spirv/vtn_amd.c`, `src/amd/compiler/` (bvh64_intersect_ray_amd); xmem `patches/mesa.patch`.
 
-### Review lobomfz/VIctory-xmem
-- **Goal:** learn what this fork does better and carry the ideas over our way (fork fixes are hints, never ports).
-- **Known:** upstream VIctory's D3D12 path with a patched RADV (~1,650 lines) that maps title memory at the
-  title's CPU addresses and into the GPU (private `VkMemoryAliasInfoRADV`, 2 GiB GPU windows), page moves between
-  RAM and VRAM (`VICTORY_PAGES`), a WC pool capped in VRAM, the hardware node test above, pipelines prepared from
-  the dump before start. Reports ~44 fps at 1080p with ray tracing off on a Ryzen 9 5950X + RX 9070 XT (README,
-  2026-11-27); not comparable to our numbers (RT on, slower CPU). Review targets: memory placement and page-move
-  rules vs umem, the "rt fix" commit (shaders reaching title memory below 4 GiB), the fps commits (resident sweep,
-  readback recycling, texture streaming), anything in the Mesa patch beyond aliasing (e.g. RADV_LAZY_L2_WRITEBACK).
-  Findings go to `docs/learnings/fork-compare.md`.
-- **Start:** github.com/lobomfz/VIctory-xmem (`patches/`, `crates/victory-gpu/src/memory.rs`, `um.rs`,
-  `crates/victory-hle/src/modules/xmem.rs`); `docs/learnings/fork-compare.md`.
-
 ### Memory placement: VRAM vs GTT
 - **Goal:** GPU-heavy title pages in VRAM without making CPU access slow, and one VRAM budget for title pages and
   our own images.
@@ -276,6 +263,39 @@ to translate or compile new shaders are exempt and reported separately.
   against the console). A side-by-side with console footage of the cell lighting is still to do.
 - **Start:** `greenfield/vkback/src/rtcheck.rs`, `crates/victory-shader/src/bvh.rs`;
   `docs/learnings/wave-scan.md`, `docs/learnings/gi-chain.md`, `docs/learnings/instance-node.md`.
+
+### Vulkan validation errors
+- **Goal:** the house scene runs under the Khronos validation layer with no errors, so the validation run
+  (AGENTS.md "validation run") can demand zero instead of "nothing new".
+- **Known:** first baseline on 2026-11-30 (house, 52 world s; core checks, thread safety and shader checks, errors
+  only): 28 distinct errors (one fixed since). RADV accepts all of them today, which is why nothing looked wrong. Until each is fixed
+  it stays on this list, and the validation run accepts only the errors listed here. Remove a line with its fix.
+  - Thread safety: the live and submit threads use the same objects at the same time: a swapchain
+    (`vkQueuePresentKHR` vs `vkAcquireNextImageKHR`) and a fence (`vkGetFenceStatus`/`vkResetFences` vs
+    `vkQueueSubmit`). Which object a run hits depends on timing (`UNASSIGNED-Threading-MultipleThreads-Write`,
+    `-Read`).
+  - Features used but not enabled: 64-bit image atomics (`RuntimeSpirv-None-06288`,
+    `VkShaderModuleCreateInfo-pCode-08740`, `-08742`), mesh/task shader derivatives
+    (`RuntimeSpirv-meshAndTaskShaderDerivatives-10153`), mesh-shader pipeline statistics
+    (`VkQueryPoolCreateInfo-meshShaderQueries-07069`).
+  - Descriptor limits: every pipeline layout declares 8,388,608 storage buffers, 2 over the device limit
+    (`VkPipelineLayoutCreateInfo-descriptorType-03018`, `-03024`, `-03031`, `-pSetLayouts-03039`), and every stage
+    counts 20,971,520 resources against `maxPerStageResources` 8,388,606 (`VkGraphicsPipelineCreateInfo-layout-01688`,
+    `VkComputePipelineCreateInfo-layout-01687`, `VkRayTracingPipelineCreateInfoKHR-layout-03428`).
+  - Descriptors: texel-buffer descriptors with range 0 or address 0 without `nullDescriptor` handling
+    (`VkDescriptorAddressInfoEXT-range-08940`, `-nullDescriptor-08938`), and texel buffers at addresses no buffer
+    covers (`VkDescriptorGetInfoEXT-type-12222`, `-12223`).
+  - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
+  - Missing usage flags: fill and copy on buffers without the transfer usage (`vkCmdFillBuffer-dstBuffer-00029`,
+    `vkCmdCopyBuffer-srcBuffer-00118`), upload into an image without `TRANSFER_DST`
+    (`vkCmdCopyBufferToImage-dstImage-00177`).
+  - Commands: a clear of a BC7 image (`vkCmdClearColorImage-image-00007`), a copy D32S8 to D32 (not size-compatible,
+    `vkCmdCopyImage-srcImage-01548`), rendering with width 0 (`VkRenderingInfo-None-08994`), push constants of size 0
+    (`vkCmdPushConstants-size-arraylength`).
+  - Shared images: a DMA-BUF image bound to memory exported with another handle type
+    (`vkBindImageMemory-memory-02728`, `VkExportMemoryAllocateInfo-handleTypes-09860`).
+- **Start:** the validation run in `docs/tools.md` ("Vulkan validation run"); `greenfield/vkback/src/dev.rs`
+  (device features), `greenfield/vkback/src/layout.rs`, `greenfield/vkback/src/present.rs`.
 
 ### Pipeline and view state gaps
 - **Goal:** apply every pipeline and view state the title sets, or count it loudly.

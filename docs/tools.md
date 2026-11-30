@@ -304,6 +304,25 @@ maintainer from reports; the owning or next agent fills in the exact commands.
 - `vk-scopetest`: on-card memory-scope probe (known-wrong). `vk-texdiff`, `vk-restore-test`,
   `vk-store` *(to complete: question + command each)*.
 
+## Vulkan API misuse
+
+### Vulkan validation run (AGENTS.md rule 35)
+- **Answers:** which Vulkan calls break the spec (the driver may accept them today), and whether a change adds a new
+  error. Every change to vkback, umem's Vulkan side or the translator makes one before it is merged.
+- **Run:** `<scratch>/vvl/build.sh <worktree> <bin dir>` (PE, unix library, translate tools, through the build
+  lock), then `BIN=<bin dir> <scratch>/vvl/run.sh <name>`: house scene, 60 world s, through the GPU lock. The log
+  is `<scratch>/merge1129/runs/<name>/vvl.txt`. Distinct errors:
+  `grep -aoE "Validation Error: \[ [^]]+ \]" vvl.txt | awk '{print $4}' | sort -u`, compared against ROADMAP
+  "Vulkan validation errors". Without these scripts, set in the game's environment:
+  `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_KHRONOS_VALIDATION_LOG_FILENAME=<file>
+  VK_KHRONOS_VALIDATION_REPORT_FLAGS=error VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=3`.
+- **Where:** the Khronos layer (`vulkan-validation-layers`, 1.4.363 here); the scripts in `<scratch>/vvl/`.
+- **Cost:** one game run; the layer is active from the first Vulkan call, so the intro is slow (mostly shader
+  checks), ~7-8 fps in the world; ~15 min in all.
+- **Limits:** each error is logged at most 3 times, so counts mean nothing, only the distinct list; thread-safety
+  errors depend on timing and may appear in one run and not the next. GPU-assisted checks (descriptor indices
+  inside shaders) are off: `<scratch>/cmdpool2/vvl.sh` has them, for debugging only.
+
 ## Performance
 
 ### Frame flight recorder: every frame of a run, the slow ones explained (frec + frames.py, boat30, boat30-2)

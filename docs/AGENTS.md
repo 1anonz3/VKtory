@@ -168,6 +168,17 @@ the platform layer, not emulation.
     performance below what it should be, with file:line and a one-line reason. When something
     suspicious turns out to be correct, leave a short comment at that spot saying why.
 
+30. **A change to code that talks to Vulkan passes a validation run with no new errors.** This covers every
+    change in vkback, umem's Vulkan side or the shader translator (it changes the SPIR-V the layer checks), and is
+    done before the change is merged. The run: the house scene, ~60 s in the world, under
+    `VK_LAYER_KHRONOS_validation` with core checks, thread safety and shader checks, errors only (`docs/tools.md`,
+    "Vulkan validation run"). Every distinct error (VUID) it reports must be on the list in the roadmap item
+    "Vulkan validation errors"; a new one blocks the merge until it is fixed. If an unlisted error also shows on the
+    base commit on your machine (another GPU or driver may report more), it goes on the list instead and is not
+    your change's fault. The pull request names the distinct errors found. A fix of a listed error removes its
+    line from the roadmap in the same pull request. *Why:* RADV accepts much invalid usage, so a run that looks
+    right proves nothing.
+
 ## Performance measurements
 
 - **The standard scene** is the boat scene's start *with* its cutscenes (no skipping, ~140 world
