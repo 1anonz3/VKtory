@@ -1,0 +1,133 @@
+//! Live's slot reads (`SlotRead`s an Execute or a list call brings): the slot cache, the resolve and
+//! `write_view`. Moved out of live.rs (AGENTS.md
+//! rule 4).
+
+use super::*;
+
+impl Live {
+    /// The slots the backend did not write as their words say leave the cache (`uncache`); those
+    /// nulled by a supersede leave it too and their words are remembered (`stale_words`).
+    fn forget_slots(&mut self) {
+        // (Those first: their words are read from the cache.)
+        for a in self.be.superseded.drain(..) {
+            let words = self.slot_cache.get(a);
+            if words != [0; 3] {
+                self.stale_words.insert(a, words);
+                self.slot_cache.remove(a);
+            }
+        }
+        for a in self.be.uncache.drain(..) {
+            self.slot_cache.remove(a);
+        }
+    }
+
+    /// The slots to write again at this Execute, with the words title memory holds now: those
+    /// refused for want of texture room now there is room, those held back for a new image, and
+    /// those left null for a cause that can pass whose retry is due
+    /// (`VulkanBackend::take_retry_slots`).
+    pub(super) fn retry_slot_reads(&mut self) -> Vec<SlotRead> {
+        let retry = self
+            .be
+            .take_retry_slots()
+            .into_iter()
+            .filter_map(|addr| {
+                let mut b = [0u8; 12];
+                if !peek_small(addr, &mut b) {
+                    // Counted (rule 5; dropped without a word until 2026-11-28).
+                    self.be.retry_dropped(addr, "slot to write again is no longer readable title memory (left as it is)");
+                    return None;
+                }
+                Some(SlotRead { addr, words: std::array::from_fn(|i| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap())) })
+            })
+            .collect();
+        // (The retries that came due are uncached by `take_retry_slots`: out of the cache before
+        // they are read, or the read is a cache hit and writes nothing.)
+        self.forget_slots();
+        retry
+    }
+
+    pub(super) fn slot_reads(&mut self, slots: &[SlotRead], seq: u64) {
+        if slots.is_empty() {
+            return;
+        }
+        let t0 = crate::tick::Tick::now();
+        // Latency trace: the split of a slot read pass that made images (`imgbatch`, image-create).
+        let before = (crate::lat::on() && self.be.index_slots).then(|| (self.be.prof_snap(), crate::lat::thread_usage()));
+        self.slot_reads_inner(slots, seq);
+        if let Some((snap, use0)) = before {
+            let wall = t0.elapsed();
+            crate::lat::split_line("imgbatch", "be:  of which placed image creation (write_view)", 20, slots.len(), &snap, &self.be.prof_snap(), wall, use0);
+        }
+        // (Two labels: the slots an Execute brings, picked by index, are most of the writes.)
+        self.be.pf(if self.be.index_slots { "live: slot_reads at Execute (index slots)" } else { "live: slot_reads in lists (resolve, cache, write_view)" }, t0);
+    }
+
+    fn slot_reads_inner(&mut self, slots: &[SlotRead], seq: u64) {
+        self.ev_counts[4] += slots.len() as u64;
+        for r in slots {
+            // A read the PE side left out (`VICTORY_VKBACK_DEDUPE=check`, address bit 63): not
+            // processed (as with the dedupe on), only checked: it must neither change the slot
+            // nor touch a depth twin.
+            if r.addr & DEDUPED != 0 {
+                let a = r.addr & !DEDUPED;
+                self.dedupe_check[0] += 1;
+                if !self.slot_cache.holds(a, r.words) {
+                    self.dedupe_check[1] += 1;
+                }
+                if self.be.twin_relevant(a) {
+                    self.dedupe_check[2] += 1;
+                }
+                continue;
+            }
+            // The words this slot last resolved to a view with: nothing to resolve or write again,
+            // only the read to note (precise sync's epoch read set).
+            if self.trace.is_none() && self.slot_cache.holds(r.addr, r.words) {
+                self.ev_counts[6] += 1;
+                self.be.slot_read_at(r.addr);
+                continue;
+            }
+            // A slot nulled because its placed texture was superseded, read with the words it had
+            // then: left null at the index slots, written again when a list reads it (a draw's
+            // table), as victory-gpu makes such a record's texture only at its first use
+            // (`VulkanBackend::supersede_placed`). Other words: an ordinary write.
+            if !self.stale_words.is_empty() {
+                if self.be.index_slots && self.stale_words.get(&r.addr) == Some(&r.words) {
+                    self.be.retry_dropped(r.addr, "slot of a superseded placed texture read with its old words at the index slots (null until a list reads it)");
+                    continue;
+                }
+                // Counted: how often the reference's "a draw's read makes it again" happens here.
+                if self.stale_words.remove(&r.addr) == Some(r.words) {
+                    self.be.note("slot of a superseded placed texture read by a list with its old words (written again)", || format!("{:#x}", r.addr));
+                }
+            }
+            let resolved = self.resolve(r.words);
+            let sv = SlotView { addr: r.addr, words: r.words, resolved: resolved.clone() };
+            if let Some(t) = self.trace.as_mut() {
+                use std::io::Write;
+                let mut line = format!("    slot {:#x} {:x?} -> {:?}", r.addr, r.words, resolved);
+                line.truncate(400);
+                let _ = writeln!(t, "{line}");
+            }
+            self.be.slot_read(&sv);
+            if self.slot_cache.holds(r.addr, r.words) {
+                continue;
+            }
+            // Only resolved slots are cached: a slot that did not resolve is tried again.
+            if matches!(resolved, Resolved::View(_)) {
+                self.slot_cache.insert(r.addr, r.words);
+            } else {
+                (self.ev_counts[7], self.ev_counts[8]) = (self.ev_counts[7] + 1, self.ev_counts[8] + u64::from(self.be.index_slots));
+                self.slot_cache.remove(r.addr);
+            }
+            if let Resolved::View(v) = &resolved {
+                for res in v.resources() {
+                    if res != 0 {
+                        self.obj(res, seq);
+                    }
+                }
+            }
+            self.be.write_view(&sv);
+            self.forget_slots();
+        }
+    }
+}
