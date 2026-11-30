@@ -279,7 +279,7 @@ to translate or compile new shaders are exempt and reported separately.
 - **Goal:** the house scene runs under the Khronos validation layer with no errors, so the validation run
   (AGENTS.md "validation run") can demand zero instead of "nothing new".
 - **Known:** first baseline on 2026-11-30 (house, 52 world s; core checks, thread safety and shader checks, errors
-  only): 28 distinct errors (12 fixed since, PRs #18-#28). RADV accepts all of them today, which is why nothing looked wrong. Until each is fixed
+  only): 28 distinct errors (most fixed since by PRs #18-#28; what is left is listed). RADV accepts all of them today, which is why nothing looked wrong. Until each is fixed
   it stays on this list, and the validation run accepts only the errors listed here. Remove a line with its fix.
   - Thread safety: the live and submit threads use the same objects at the same time: a swapchain
     (`vkQueuePresentKHR` vs `vkAcquireNextImageKHR`) and a fence (`vkGetFenceStatus`/`vkResetFences` vs
@@ -292,8 +292,6 @@ to translate or compile new shaders are exempt and reported separately.
     counts 20,971,520 resources against `maxPerStageResources` 8,388,606 (`VkGraphicsPipelineCreateInfo-layout-01688`,
     `VkComputePipelineCreateInfo-layout-01687`, `VkRayTracingPipelineCreateInfoKHR-layout-03428`).
   - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
-  - Commands: rendering with width 0 (`VkRenderingInfo-None-08994`), push constants of size 0
-    (`vkCmdPushConstants-size-arraylength`); both fixed in PR #19 (in review).
   - Shared images: a DMA-BUF image bound to memory exported with another handle type
     (`vkBindImageMemory-memory-02728`, `VkExportMemoryAllocateInfo-handleTypes-09860`).
 - **Start:** the validation run in `docs/tools.md` ("Vulkan validation run"); `greenfield/vkback/src/dev.rs`
