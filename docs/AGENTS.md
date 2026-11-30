@@ -55,6 +55,10 @@ the platform layer, not emulation.
    hardware's documented behaviour for exactly that input is quoted at the site; a clamp "to be safe"
    is a bug. (c) Our own invariants assert in diagnostics builds. (d) `VKB_STRICT=1` turns every such
    error into an abort with a stack dump; use it when your change touches code those checks cover.
+   (e) A workaround for a proven bug in the game itself is allowed only when it is shown very clearly that
+   the game is at fault (not our decoding or emulation; every other explanation ruled out, evidence in the
+   pull request), there is no other option, and a maintainer approved that specific case. Until then the
+   loud error stays. The workaround names the game bug and its proof at the site and stays counted.
    *Why:* a helper shader clamped indirect mesh records "to be safe"; 136 records a frame ran zero
    groups without a log, which was the black shore and the missing shadow casters.
 10. **Command recording goes through the tape.** New `vkCmd*` calls in vkback use `self.vk.cmd_*`
