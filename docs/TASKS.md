@@ -279,30 +279,21 @@ to translate or compile new shaders are exempt and reported separately.
 - **Goal:** the house scene runs under the Khronos validation layer with no errors, so the validation run
   (AGENTS.md "validation run") can demand zero instead of "nothing new".
 - **Known:** first baseline on 2026-11-30 (house, 52 world s; core checks, thread safety and shader checks, errors
-  only): 28 distinct errors (one fixed since). RADV accepts all of them today, which is why nothing looked wrong. Until each is fixed
+  only): 28 distinct errors (12 fixed since, PRs #18-#28). RADV accepts all of them today, which is why nothing looked wrong. Until each is fixed
   it stays on this list, and the validation run accepts only the errors listed here. Remove a line with its fix.
   - Thread safety: the live and submit threads use the same objects at the same time: a swapchain
     (`vkQueuePresentKHR` vs `vkAcquireNextImageKHR`) and a fence (`vkGetFenceStatus`/`vkResetFences` vs
     `vkQueueSubmit`). Which object a run hits depends on timing (`UNASSIGNED-Threading-MultipleThreads-Write`,
     `-Read`).
-  - Features used but not enabled: 64-bit image atomics (`RuntimeSpirv-None-06288`,
-    `VkShaderModuleCreateInfo-pCode-08740`, `-08742`), mesh/task shader derivatives
-    (`RuntimeSpirv-meshAndTaskShaderDerivatives-10153`), mesh-shader pipeline statistics
-    (`VkQueryPoolCreateInfo-meshShaderQueries-07069`).
+  - Features used but not enabled: compute shader derivatives (`VkShaderModuleCreateInfo-pCode-08740`, `-08742`),
+    mesh/task shader derivatives (`RuntimeSpirv-meshAndTaskShaderDerivatives-10153`).
   - Descriptor limits: every pipeline layout declares 8,388,608 storage buffers, 2 over the device limit
     (`VkPipelineLayoutCreateInfo-descriptorType-03018`, `-03024`, `-03031`, `-pSetLayouts-03039`), and every stage
     counts 20,971,520 resources against `maxPerStageResources` 8,388,606 (`VkGraphicsPipelineCreateInfo-layout-01688`,
     `VkComputePipelineCreateInfo-layout-01687`, `VkRayTracingPipelineCreateInfoKHR-layout-03428`).
-  - Descriptors: texel-buffer descriptors with range 0 or address 0 without `nullDescriptor` handling
-    (`VkDescriptorAddressInfoEXT-range-08940`, `-nullDescriptor-08938`), and texel buffers at addresses no buffer
-    covers (`VkDescriptorGetInfoEXT-type-12222`, `-12223`).
   - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
-  - Missing usage flags: fill and copy on buffers without the transfer usage (`vkCmdFillBuffer-dstBuffer-00029`,
-    `vkCmdCopyBuffer-srcBuffer-00118`), upload into an image without `TRANSFER_DST`
-    (`vkCmdCopyBufferToImage-dstImage-00177`).
-  - Commands: a clear of a BC7 image (`vkCmdClearColorImage-image-00007`), a copy D32S8 to D32 (not size-compatible,
-    `vkCmdCopyImage-srcImage-01548`), rendering with width 0 (`VkRenderingInfo-None-08994`), push constants of size 0
-    (`vkCmdPushConstants-size-arraylength`).
+  - Commands: rendering with width 0 (`VkRenderingInfo-None-08994`), push constants of size 0
+    (`vkCmdPushConstants-size-arraylength`); both fixed in PR #19 (in review).
   - Shared images: a DMA-BUF image bound to memory exported with another handle type
     (`vkBindImageMemory-memory-02728`, `VkExportMemoryAllocateInfo-handleTypes-09860`).
 - **Start:** the validation run in `docs/tools.md` ("Vulkan validation run"); `greenfield/vkback/src/dev.rs`
@@ -362,6 +353,18 @@ to translate or compile new shaders are exempt and reported separately.
   words of the ListResetX, CopyResourceX and CopyTextureRegionX records are ignored (`live.rs:1051`, "not decoded
   yet"): decode them or show they carry nothing.
 - **Start:** the sites above.
+
+### CopyResource onto itself
+- **Goal:** find out why the title calls CopyResource with the same resource as source and destination
+  (D3D12 requires two different resources; vkback skips it, the console's result, and reports it loudly:
+  "CopyResource onto itself").
+- **Known:** seen in a contributor's validation run (`VUID-vkCmdCopyImage-pRegions-00124` before PR #24), not yet
+  in ours. The picture does not depend on it: the bytes stay as they were.
+- **First:** check our side before calling it a title bug: the HLE decoding of the console call's arguments (which
+  registers or stack slots hold destination and source; does the console form take extra arguments?) and that both
+  ids are the title's resource objects. Only if the decoding is right, look at the title's caller.
+- **Start:** `greenfield/vkback/src/live.rs` (`Call::CopyResource`), the HLE side that records the call,
+  `greenfield/vkback/src/lib.rs` `copy_resource`.
 
 ### Loud-fail counters
 - **Goal:** every clamp, default, zero or skip of title data is either quoted console behaviour or a counted error.
@@ -650,11 +653,6 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** repeatable screenshots of the same scene: each present advances the title's clock by a fixed 1/30 s.
 - **Known:** designed (census of the title's time sources, ~15 time-import wrappers, shots keyed by title frame).
 - **Start:** `docs/learnings/picture-gate.md` (section A).
-
-### Scripted input
-- **Goal:** unattended runs ignore host gamepads; only the keys file drives them.
-- **Known:** XInput pads are read with no focus check (only the keyboard is gated).
-- **Start:** `crates/victory-hle/src/modules/gameinput.rs`.
 
 ### Present overlay as a list of items
 - **Goal:** the compile-progress line becomes the first of several overlay items drawn on the swapchain image
