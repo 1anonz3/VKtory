@@ -153,7 +153,10 @@ to translate or compile new shaders are exempt and reported separately.
   ray binning 1.7, screen-probe trace 1.2, gathers 0.7-0.9 each. Translation cost is the main suspect: the BVH
   builder and VBuffer walkers run 3-7x the console's instruction count (waterfall loops on by-address loads), and
   large RT programs spill 120-160 registers. An earlier experiment removed most builder loops with no GPU-time
-  change, so measure each step on the card. An RGP capture of a full frame (overlap, occupancy) is still missing.
+  change, so measure each step on the card. An RGP capture of a full frame (overlap, occupancy) is still missing:
+  it failed with `failed to set new pstate. (-16)` while the process had a second Vulkan device (the D3D12 host path,
+  since removed); retry on stock RADV, and if the error stays, issue #9 has a RADV patch that lets the capture run.
+  #9 also reports many tiny latency-bound compute dispatches (400-660 us each) on a 9070.
 - **Start:** `crates/victory-shader/src/emit/lower.rs`, `greenfield/tools/xlcost/` (ranking tool),
   `greenfield/tools/gpuprof/`; `docs/learnings/gpu-time.md`, `docs/learnings/xlcost.md`, `docs/learnings/prison30.md`.
 
@@ -178,7 +181,9 @@ to translate or compile new shaders are exempt and reported separately.
 - **Known:** the title's write-combined heaps (~3 GB) now sit in VRAM (-6 ms GPU a present); the rest of title
   memory (~8.9 GB cached pool and heaps) is in GTT. Putting every pool chunk in VRAM made boot unusable, because the
   title and our HLE read it through cached views at load. Planned: GTT master plus VRAM replica for pages the CPU
-  rarely reads. The image arena keeps 1.7-2.2 GB free inside its blocks (largest free range 138-256 MB), and
+  rarely reads. Outside measurements (issue #9, another fork on a 9070): the 192 MB `0x280` pool is read by the CPU
+  every frame (moving it to VRAM cost 36 -> 8.5 fps there), so it stays in GTT with at most a replica; of the main
+  pool 1,988 MB were never touched by the CPU and 4,248 MB were, which supports moving pages on first CPU touch. The image arena keeps 1.7-2.2 GB free inside its blocks (largest free range 138-256 MB), and
   texture copies duplicate ~1.8 GB of title bytes.
 - **Start:** `greenfield/umem/src/lib.rs`, `crates/victory-hle/src/modules/umem.rs` (`TITLE_VRAM_MAX`),
   `greenfield/vkback/src/arena.rs`, `greenfield/vkback/src/residency.rs`; `docs/learnings/memory-placement.md`,
