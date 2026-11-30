@@ -338,6 +338,25 @@ to translate or compile new shaders are exempt and reported separately.
   never sample, or a destroy applied ahead of an earlier-recorded list.
 - **Start:** `greenfield/vkback/src/lib.rs` (object destruction), `crates/victory-gpu/src/maporder.rs`.
 
+### Null views read an unfilled image
+- **Goal:** a null SRV/UAV (resource 0) reads 0, through the robustness2 null descriptor like every other empty slot.
+- **Known:** `slotwrite.rs:421` calls `null_view` (`imgview.rs:42`), which makes a 1x1 image per view dimension
+  with no fill, so what it reads is not proven to be 0; the same function writes null descriptors
+  (`write_null_slot`) for every other "nothing there" case, and the device has `nullDescriptor`. Check the old
+  D3D12 path's null-view handling first (rule 8), then `resource == 0` -> `write_null_slot`; delete `null_view`
+  and its `nulls` cache.
+- **Start:** `greenfield/vkback/src/slotwrite.rs`, `greenfield/vkback/src/imgview.rs`.
+
+### Silent defaults for title values
+- **Goal:** a title value outside D3D12's set fails loudly (rule 32) instead of becoming a default.
+- **Known:** `fmt.rs:141` `blend_factor` `_ => ONE`, `fmt.rs:153` `blend_op` `_ => ADD`, `layout.rs:89` sampler
+  address mode `_ => CLAMP_TO_EDGE` (D3D12's CLAMP = 3 rides on that arm: make it explicit), `copysub.rs:95`
+  `footprint_len` assumes 4 bytes for an unmapped format, `pipestate.rs:165` clamps the render-target count to 8
+  silently (`pipejob.rs:366` indexes past it; use `beyond_d3d12` where the description is decoded). The extra
+  words of the ListResetX, CopyResourceX and CopyTextureRegionX records are ignored (`live.rs:1051`, "not decoded
+  yet"): decode them or show they carry nothing.
+- **Start:** the sites above.
+
 ### Loud-fail counters
 - **Goal:** every clamp, default, zero or skip of title data is either quoted console behaviour or a counted error.
 - **Known:** an inventory of ~330 sites exists; ~90 now report through one sink, and `VKB_STRICT=1` aborts on the
@@ -498,6 +517,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** `greenfield/frame/src/tiling.rs` duplicates `crates/victory-formats/src/texture.rs` and has already
   drifted (three formats exist only in victory-formats, so the HLE can describe a layout vkback cannot fill). Six
   format tables in total; one computes the wrong bytes per pixel for four formats. Low risk, ~1 day.
+  `greenfield/frame/src/vkformat.rs` is a second DXGI-to-Vulkan table that contradicts `fmt.rs` (D24S8 as real D24,
+  typeless as float where `fmt.rs` picks integer); its `typeless` and `depth` fields are never read, and vkback
+  reaches it only for six formats (67, 88, 90, 92, 93, 115) through `fmt::dxgi`'s `_` arm. First step: explicit
+  arms for those six in `fmt::dxgi`, `_` returns None, delete `vkformat.rs` and `TextureInfo.vk`
+  (`frame-textures` prints the DXGI number).
 - **Start:** the two files above, `greenfield/frame/src/vkformat.rs`, `greenfield/vkback/src/fmt.rs`.
 
 ### The renderer outside `diagnostics`
@@ -518,6 +542,26 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** fold the older `umem-unix` / `umem-pe` pair into `vkback-unix`; one loader, one table of call codes.
 - **Start:** `greenfield/wine/`, `greenfield/wine/codes.rs`.
 
+### Code for cases nothing produces
+- **Goal:** no handling for formats, values or callers that cannot occur (AGENTS.md "Less code wins", existing
+  code too); where the case is impossible, it fails loudly instead.
+- **Known (sweep 2026-12-01):**
+  - Format arms no producer reaches (every image format comes from `fmt::dxgi`): 9 arms in `fmt.rs`
+    `is_vk_integer` (B8G8R8A8_UINT/SINT, A8B8G8R8_UINT/SINT, A2B10G10R10_SINT, A2R10G10B10_UINT/SINT, R64_UINT/SINT),
+    7 in `clear.rs` `color_value` (3-channel 8/16-bit, A2R10G10B10_UINT, B8G8R8A8_UINT), A8B8G8R8_SRGB in `fmt.rs`
+    `linear_of` (its "93 -> 88" doc is wrong) and in `present/scale.rs:81`.
+  - Items with no caller: `zero_range` (`lib.rs:1907`), trait `GpuMemory` (`frame/src/backend.rs:168`),
+    `Warm::is_known`, `vicrec` `Entry::is_draw`, `umem` `Memory::lookup_table`, the `_unused` stub (`lib.rs:4244`),
+    the unread `_sample` parameter of `view_for`.
+  - Slot-mask arms for slots >= RAW_TWIN (`descjob.rs:97,115,123`) and the clamp at `lib.rs:827`: slots are
+    refused at `heap_slots` (1,245,184 < 2^21). With `VKB_HEAP_SLOTS` a constant, one assert replaces them.
+  - Decode and replay arms for capture record kinds the recorder no longer writes (`BarrierGroups` 47,
+    `CopyPageMappings` 104 in `frame/src/decode.rs`, `frame/src/replay.rs`): delete once no kept capture predates
+    the switch.
+  - Fallbacks for a failed worker-thread start (`tape.rs:248,320,343`, `submit.rs:302`): a run that cannot start
+    its threads is broken; fail loudly at start instead.
+- **Start:** the sites above; one small change per group, a validation run at the end.
+
 ### Oversized files
 - **Goal:** every file under the 1,500-line limit, and the size check covering every crate in the game build.
 - **Known:** `greenfield/vkback/src/lib.rs` 4,385 lines (a split by responsibility is mapped out),
@@ -527,8 +571,18 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 
 ### Dead and answered toggles
 - **Goal:** remove switches that have only one used setting, and the byte-watch probes that overlap `VKB_WATCH`.
-- **Known:** ~23 such `VKB_*` switches are still read; ~300-400 lines. Stale switch comments in several files.
-- **Start:** `greenfield/vkback/src/switches.rs`, `docs/learnings/cleanup.md`.
+- **Known:** 22 switches with an answered question or a single used setting are still read (sweep 2026-12-01):
+  `UMEM_BIND_COALESCE` (on), `VKB_ARENA_BLOCK_MB` (256 MiB constant), `VKB_CLEAR_CONVERT` (on; the off branch clears
+  integer images with float bits, `clear.rs:122`), `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_HEAP_SLOTS`
+  (1,245,184 constant), `VKB_KEEP_DESTROYED` (off, the graveyard goes), `VKB_LINEAR_INPLACE` (on), `VKB_MARKS`
+  (marks only in a profile frame and vk-replay), `VKB_MERGE_PASS` (on), `VKB_NARROW` (on; 5 branches in `sync.rs`),
+  `VKB_PIPE_THREADS` and `VKB_TRANSLATE_THREADS` (constants), `VKB_PRESENT_CALL` (off), `VKB_ROOT_VRAM` (off),
+  `VKB_STATS` (pick always on or off), `VKB_SYNC` (precise only; global and title-all go), `VKB_TEX_LAZY` and
+  `VKB_TITLE_KIND` (vk-replay, default), `VKB_TEX_POLL` (off, the pre-texwatch poll path goes), `VKB_WINDOW`
+  (constant), `VKB_XOR_DETILE` (on). Value in brackets: what stays. Also stale switch names in docs: `lib.rs:502`
+  `batch` says VKB_BATCH (it is `!VKB_SYNC_OPS`), `watch.rs:5` VKB_WATCH_ZERO (read nowhere), `srclife.rs:43`
+  "spill off" (the switch is gone).
+- **Start:** `greenfield/vkback/src/switches.rs`, `greenfield/tools/policy/toggles.txt`, `docs/learnings/cleanup.md`.
 
 ### Event stream
 - **Goal:** one definition of the event stream (vicrec's format) shared by the recording side and vkback live;
