@@ -353,6 +353,20 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/umem/src/loud.rs`, `crates/victory-hle/src/loud.rs`, `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/loud-fail.md`.
 
+### The title exits with code 1 seconds after reaching the world
+- **Goal:** find why the title's main thread returns 1 shortly after world entry, and fix the cause.
+- **Known:** issue #16 (RX 9070 XT, Mesa 26.3.1): 7 of 7 runs reach the world and end 5-22 s later with
+  `title exited with 1`, no panic, no device loss, no error line. We saw the same signature twice on 2026-11-27
+  (~15 s after the world; `docs/learnings/shader-store.md`, `docs/learnings/exposure-pair.md`), not since, and a
+  45-minute session on a 2026-11-29 build ran without it, so it is not proven fixed. The line means the title's
+  entry point returned (`apps/victory/src/run.rs`); the CRT exit, terminate and abort paths are hooked and would log
+  their own line with the caller.
+- **Next:** catch the return: log the title threads' last HLE calls and the caller chain when the entry point
+  returns, then find the title code path that chose 1 (a failed check of something we answer: a file, a service,
+  a memory or GPU query). Ask #16's reporter for the logs listed in the reply.
+- **Start:** `apps/victory/src/run.rs`, `crates/victory-loader/src/windows.rs` (`spawn_main`),
+  `crates/victory-hle/src/modules/kernel.rs`.
+
 ### The title drops to one draw a frame (boat runs, after a cutscene)
 - **Goal:** find why the title sometimes draws only one draw a frame (a black screen) and, once, never leaves it.
 - **Known:**
