@@ -364,6 +364,15 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/vkback/src/live.rs` (`Call::CopyResource`), the HLE side that records the call,
   `greenfield/vkback/src/lib.rs` `copy_resource`.
 
+### Newly made images show empty for a frame
+- **Goal:** an image the title creates is visible to the next draw that uses it, as on the console.
+- **Known:** the stats line counts "slot of an image made while batches sent before it ran: null until they ran
+  (victory-gpu show_new_later)": a new image's slot stays null until earlier GPU work has run, about 2,600 times
+  in 3 s while playing. In play on 2026-12-01, objects popped in or went black for what felt like one frame and
+  were fine again; this is the candidate, not proven (the F9 mark came seconds later). First: F9 or a capture at
+  the moment it happens, then match the null slots to the objects.
+- **Start:** `crates/victory-gpu` (`show_new_later`), `greenfield/vkback/src/slotwrite.rs`.
+
 ### Loud-fail counters
 - **Goal:** every clamp, default, zero or skip of title data is either quoted console behaviour or a counted error.
 - **Known:** an inventory of ~330 sites exists; ~90 now report through one sink, and `VKB_STRICT=1` aborts on the
@@ -377,6 +386,13 @@ to translate or compile new shaders are exempt and reported separately.
   - "buffer view not on 4 bytes past its title memory (tail reads 0)": 4 logged. An unaligned view whose tail runs
     past the title memory it starts in; cause not looked at yet.
   - "buffer view of an unknown buffer": 2 logged. A view of a buffer the renderer has no record of.
+  - "title memory by address at or past the title window's end (shaders read 0, stores dropped)": in 10 runs
+    (agent runs, 11-29/11-30). A shader address past the end of the title window.
+  - "buffer view not on 4 bytes: title memory gone before its copy (stale copy read)": in 4 runs. The view's own
+    copy outlived the title memory it was made from.
+  - "mapping past the end of the address directory (shaders read 0 there)": 43,000-49,000 hits in two play sessions
+    on 2026-11-29. A page mapping beyond the directory that resolves shader addresses.
+  - "address 0 handed to the GPU: root address (maintainer word 0x104)": about 1,000 hits in the same two sessions.
   - "view of a resource without an image": 63 logged in one prison session on 2026-12-01, 51-141 in sessions on
     2026-11-30 (none in the house validation runs). A view names a resource destroyed tens of ms to seconds earlier
     (the message says when). Open: the title using a view of a destroyed resource, or our destroy order (see
