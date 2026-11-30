@@ -90,6 +90,33 @@ running-the-game.md (how to run), then your topic.
 | [fork-compare.md](fork-compare.md) | What the community forks have that greenfield lacks (shared crates only; no fork has a Vulkan path): BC7/BCPack and partial-mip detile candidates |
 | [distshadow.md](distshadow.md) | The distant-shadow walkers' wild pointers were lane writes lost in per-lane branches: writelane/readlane regions wave-wide, scalar_splits speed, residue counted at run time |
 
+## What belongs here
+
+A learning is something the next reader needs and cannot get from the code or
+the git log, and it stays true as written (or carries a status saying when it
+stopped being true).
+
+Belongs here:
+
+- A measurement: the number, the machine, how it was taken, its status.
+- A cause: why something broke or was slow, and how to recognise it next time
+  ("a short pipe write means a full pipe as much as an unmapped range").
+- A fact about the console, the title, the driver, the kernel or the hardware
+  that the code relies on, with its proof.
+- An idea that was tried and rejected, with the reason, so nobody retries it
+  blind.
+- A correction of an earlier entry.
+
+Does not belong here:
+
+- A changelog: what a commit changed, or how the code used to look ("X now
+  does Y", "the copy that stood here had drifted and was replaced"). That is the
+  commit message. A fix earns an entry only for its lesson: the cause, and how
+  to spot the same thing again.
+- A description of what the code does now. That is a comment at the code;
+  link to it if a finding needs it.
+- Plans and open work. Those go on the roadmap.
+
 ## How to add a learning
 
 - Put it in the topic file it belongs to, as a short dated entry: the finding,

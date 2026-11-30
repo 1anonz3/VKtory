@@ -29,7 +29,8 @@ the platform layer, not emulation.
 3. **Single source of truth.** One fact (a constant, a table, a format, a limit) lives in one place.
    Everything else derives from it or is generated, and a build check fails on a mismatch. *Why:*
    copies drift and disagree silently (a duplicated tiling module lacked the partial-mip fixes, so
-   every CPU detile of some textures failed without a sign).
+   every CPU detile of some textures failed without a sign). The same holds for history: comments
+   say what is true now and why; how the code got there belongs in the commit message.
 4. **File size:** a warning above 800 lines, a build failure above 1,500 lines (tests excluded). Split
    by responsibility, not by line count. *Check:* vkback's `tests/policy.rs`; current offenders are
    allowlisted with their line counts in `greenfield/tools/policy/oversize.txt` and fail only when
@@ -160,6 +161,7 @@ the platform layer, not emulation.
 28. **Write it down, turn bugs into rules.** Every new finding, and every assumption that turned out
     wrong, goes into `docs/learnings/` with the change. Keep the topic file's "Current state" summary
     current, and mark a contradicted entry `*Superseded YYYY-MM-DD:*` with a pointer to the correction.
+    What does and does not belong in a learning: `docs/learnings/README.md`, "What belongs here".
     When a bug could have been prevented by more care, propose a rule here or a mechanical check.
 29. **Report what you find outside your change** in the pull request or an issue: anything that causes
     problems now or later, rule violations, unproven assumptions, leftovers of an older design, and
@@ -192,6 +194,9 @@ the platform layer, not emulation.
 
 ## Reviews
 
+- **One rule set for writing and for reviewing.** A review holds code, docs and learnings to the
+  rules in this file, nothing more and nothing less. An objection no rule covers means a rule is
+  missing: it gets added here, so the next author can follow it before anyone reviews.
 - **Reference review** for new code that decodes or maps D3D12 semantics (descriptors, views,
   barriers, indirect operations, fences) and for every cache or skip of Vulkan state or calls: the
   reviewer reads only the diff plus the matching D3D12-path / vkd3d-proton code and answers "where
