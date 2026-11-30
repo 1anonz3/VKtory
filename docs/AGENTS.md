@@ -61,6 +61,12 @@ the platform layer, not emulation.
    loud error stays. The workaround names the game bug and its proof at the site and stays counted.
    *Why:* a helper shader clamped indirect mesh records "to be safe"; 136 records a frame ran zero
    groups without a log, which was the black shore and the missing shadow casters.
+   (f) **Read the loud errors after every game run.** Every run that played the title ends with a look at
+   its loud errors (`loud.txt` in the run dir when the run-end summary writes one; otherwise search
+   `ERROR rule32` in `log.txt` and `vk.log`). Search each kind's text in docs/TASKS.md and the open issues.
+   Not found: open an issue with the kind's text, its count, the scene and the commit (rule 29). Found, but
+   firing in a new place or far more often: comment on that issue. *Why:* loud errors are only useful when
+   someone reads them; they used to sit unread in run logs.
 10. **Command recording goes through the tape.** New `vkCmd*` calls in vkback use `self.vk.cmd_*`
     (`tape.rs`), never the device directly, so parallel recording sees every command. *Check:* policy
     test `list_commands_go_through_the_tape`.
