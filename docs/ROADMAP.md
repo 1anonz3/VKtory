@@ -450,6 +450,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 
 ---
 
+### Continuous integration on Linux
+- **Goal:** a CI that builds and tests what the project actually ships, on Linux: the PE via cargo-xwin, vkback-unix, vk-store, translate-dir, the native tests (shader, formats, core, umem, vkback lib + policy), and clippy without warnings.
+- **Known:** the inherited Windows workflow was removed; the workspace has ~45 clippy warnings to fix first.
+- **Start:** `tools/build.sh`, `xtask/`.
+
 ## Stability
 
 ### Title crash: upload-chunk node list
