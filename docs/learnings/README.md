@@ -12,7 +12,7 @@ other machine.
 - **Rules for every agent and change (read first):** [../AGENTS.md](../AGENTS.md)
 - Known gaps in the D3D12 reference: [d3d12-path-gaps.md](d3d12-path-gaps.md)
 - victory-gpu mechanisms and their vkback status (check before building, rule 9): [parity.md](parity.md)
-- Open work and roadmap: [../ROADMAP.md](../ROADMAP.md)
+- Open work: [../TASKS.md](../TASKS.md)
 
 ## Statuses
 
@@ -115,7 +115,7 @@ Does not belong here:
   to spot the same thing again.
 - A description of what the code does now. That is a comment at the code;
   link to it if a finding needs it.
-- Plans and open work. Those go on the roadmap.
+- Plans and open work. Those go in the task list.
 
 ## How to add a learning
 

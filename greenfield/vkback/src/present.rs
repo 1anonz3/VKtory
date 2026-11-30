@@ -248,7 +248,7 @@ impl Presenter {
                 dev: d.dev.clone(),
                 pool: vk::CommandPool::null(),
                 format: vk::Format::UNDEFINED,
-                keep: crate::pipewait::hold_on(),
+                keep: true,
                 held: None,
                 held_full: false,
                 panel: None,

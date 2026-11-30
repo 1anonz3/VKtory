@@ -138,6 +138,11 @@ the platform layer, not emulation.
 23. **No half fixes left behind.** A fix that only partly solves an issue is removed once the full fix
     is found, with its switches and special cases. The full fix states which earlier changes it
     replaces. A partial fix stays only if it is correct on its own and the full fix builds on it.
+    A workaround is named, not hidden: if you work around a problem in the setup, the build, the tools or
+    the code to finish your change (a file copied by hand, a patched script, a skipped step, a retry until
+    it passes), say so in the pull request, open an issue for the proper fix, and mark the workaround in
+    the code with the issue number. It goes with the fix.
+
 24. **An improvement that measured no gain is kept or dropped on purpose.** The change's description
     answers: (a) could it help in scenes not measured yet? (b) could it help once another bottleneck
     is gone? (c) is it a clean improvement that fits the architecture, or a hack? Keep = yes to (c)
@@ -163,21 +168,41 @@ the platform layer, not emulation.
     current, and mark a contradicted entry `*Superseded YYYY-MM-DD:*` with a pointer to the correction.
     What does and does not belong in a learning: `docs/learnings/README.md`, "What belongs here".
     When a bug could have been prevented by more care, propose a rule here or a mechanical check.
+    When something went wrong although a rule or learning already covered it, say in the pull request
+    why it was missed (not found, too vague, in the wrong place, a check that passed anyway) and propose
+    the fix for that too.
 29. **Report what you find outside your change** in the pull request or an issue: anything that causes
     problems now or later, rule violations, unproven assumptions, leftovers of an older design, and
     performance below what it should be, with file:line and a one-line reason. When something
     suspicious turns out to be correct, leave a short comment at that spot saying why.
+    Suspicious by definition: a file the build needs that git does not have; a flag every setup sets the
+    same way; a hand-made table derived from the game; a patch of game code; two versions of the same
+    code; a check that passes while the rule it guards is broken. Look at such a thing right away, and
+    ask first whether it should exist at all, before how to make it work.
+    A finding counts as reported only in an issue or a pull request description: a code comment or a
+    learning alone gets lost. Maintainers turn each one into a docs/TASKS.md item, an issue or an answer.
+    Before you design around a limit, check that the limit is real in today's code.
 
 30. **A change to code that talks to Vulkan passes a validation run with no new errors.** This covers every
-    change in vkback, umem's Vulkan side or the shader translator (it changes the SPIR-V the layer checks), and is
-    done before the change is merged. The run: the house scene, ~60 s in the world, under
+    change that can change the Vulkan calls vkback or umem make, or the SPIR-V the shader translator produces,
+    and is done before the change is merged. Not needed when the calls and SPIR-V provably stay the same (dead
+    code or a one-setting switch removed with the used path untouched, comments, logs, tests, tools): the pull
+    request says why none was run. The run: the house scene, ~60 s in the world, under
     `VK_LAYER_KHRONOS_validation` with core checks, thread safety and shader checks, errors only (`docs/tools.md`,
-    "Vulkan validation run"). Every distinct error (VUID) it reports must be on the list in the roadmap item
+    "Vulkan validation run"). Every distinct error (VUID) it reports must be on the list in the docs/TASKS.md item
     "Vulkan validation errors"; a new one blocks the merge until it is fixed. If an unlisted error also shows on the
     base commit on your machine (another GPU or driver may report more), it goes on the list instead and is not
     your change's fault. The pull request names the distinct errors found. A fix of a listed error removes its
-    line from the roadmap in the same pull request. *Why:* RADV accepts much invalid usage, so a run that looks
+    line from docs/TASKS.md in the same pull request. *Why:* RADV accepts much invalid usage, so a run that looks
     right proves nothing.
+
+31. **One topic per pull request, on current main.** Branch off the current `main`; two topics are two
+    pull requests, not two commits in one. When `main` moves under an open pull request that touches the
+    same files, rebase it before review. Pull requests that depend on each other say so at the top.
+
+32. **Ask for the tool you are missing.** When a tool, data or access would make the work clearly easier
+    (a debugger, a capture tool, a test harness, a script), say so in an issue instead of working around
+    its absence.
 
 ## Performance measurements
 

@@ -121,7 +121,7 @@ maintainer from reports; the owning or next agent fills in the exact commands.
 - **Answers:** whether a build still matches main's reference shots (prison cell, boat deck).
 - **Run:** `<scratch>/picture-gate/gate.py check <run>` with `GATE_REFS=<scratch>/cleanup/refs-before`;
   per-agent wrappers `<scratch>/vram3/gates.sh <bindir>`, `<scratch>/shorejar/gates.sh`. *(to complete)*
-- **Limits:** a PASS means "same as main", not "same as the console" (docs/ROADMAP.md).
+- **Limits:** a PASS means "same as main", not "same as the console" (docs/TASKS.md).
 
 ### Clamp report (rule 32)
 - **Answers:** every indirect argument record vkback's clamp changed (raw words, pipeline, frame); first 16 per
@@ -312,7 +312,7 @@ maintainer from reports; the owning or next agent fills in the exact commands.
 - **Run:** `<scratch>/vvl/build.sh <worktree> <bin dir>` (PE, unix library, translate tools, through the build
   lock), then `BIN=<bin dir> <scratch>/vvl/run.sh <name>`: house scene, 60 world s, through the GPU lock. The log
   is `<scratch>/merge1129/runs/<name>/vvl.txt`. Distinct errors:
-  `grep -aoE "Validation Error: \[ [^]]+ \]" vvl.txt | awk '{print $4}' | sort -u`, compared against ROADMAP
+  `grep -aoE "Validation Error: \[ [^]]+ \]" vvl.txt | awk '{print $4}' | sort -u`, compared against TASKS.md
   "Vulkan validation errors". Without these scripts, set in the game's environment:
   `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_KHRONOS_VALIDATION_LOG_FILENAME=<file>
   VK_KHRONOS_VALIDATION_REPORT_FLAGS=error VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=3`.
