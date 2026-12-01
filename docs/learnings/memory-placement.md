@@ -361,3 +361,20 @@ write-combined space go to VRAM. `UMEM_PLACE`, `UMEM_VRAM_MAX_MB`, `VICTORY_UMEM
 - **Open (no switch needed):** which half gives the gain, the 0x2404 heaps in GTT-WC (2.2 GB, spilled by the cap)
   or the write-combined pool allocation (768 MB) in VRAM; b2 alone was confounded by let-go churn. A repeat b0/b3
   pair and a split arm would settle it. The cap goes when one VRAM budget covers title memory and the arena (row 5).
+
+## Title memory under GPU-written images is backed twice (rtmem, 2026-12-01)
+
+- Boat start (<scratch>/rtmem/runs/r2, main f1fd83ee5 + census, `UMEM_MEMREPORT=1`): the title memory umem backs
+  under vkback's GPU-written arena images (render target, depth, UAV; 980 of 1,188 with an address in `targets_at`) is
+  **1,590 MB VRAM + 58 MB GTT cached**, each physical byte once (merged by backing address). It sits in the 0x2404 WC
+  heap (0xd8a800000) and the 0x2404 WC view space (0xfac900000), i.e. in the memory the contract places in VRAM: about
+  half of umem's 3,031 MB VRAM title memory. Our arena images (~4.0 GB) hold the same resources a second time.
+- Texture copies' source ranges: 1.33-1.66 GB backed, all GTT cached, needed (the title or DirectStorage writes
+  them); 0 MB overlap with the GPU-written ranges.
+- GPU-written textures are not in `placed_at` (only `targets_at`, one id per address); the census uses `img_bytes`
+  as the length. *Solid* for the order of magnitude (one run, every line identical); exact MB limited by those two.
+- Structural fix candidate: bind GPU-written images in place over their title memory (umem's chunks export since
+  #121), arena copy only where size/alignment/run do not fit. Open: whether anything reads those pages in place
+  (texback writes a few back), and how many targets fit.
+- Census code: worktree VIctory-wt/rtmem, branch rtmem 94bcc4d61 (`umem::Memory::backed_by_kind`, residency.rs
+  `mem_report`); diagnostic, not merged.
