@@ -665,6 +665,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** opt-in paths nobody enables (`port_descriptors.rs`, 519 lines; `titlewrite` + decode, ~1,100 lines),
   a test-only `Written::Value`, root-signature tests that fail on every run because the host D3D12 serializer is
   gone, write watching requested on every title reservation although nothing reads it (removal decided).
+  victory-gpu's own shader cache (`shader_cache.rs`, 578 lines, set up at every start by `apps/victory/src/run.rs`
+  `use_shader_cache`, read by `pipeline.rs`, `queue.rs`, `vklive.rs`) is the D3D12 path's: vkback has its own store
+  (`vkback/src/shader.rs` `cache_folder`, keyed on every translator switch). Its hand-kept switch list misled a PR
+  review (#36, 2026-12-01). Check what of it a run still reaches, then delete it (or keep only what vkback calls).
 - **Start:** `crates/victory-gpu/src/`, `crates/victory-hle/src/modules/xmem.rs` (`MEM_WRITE_WATCH`).
 
 ### The root workspace's rustc lints everywhere
