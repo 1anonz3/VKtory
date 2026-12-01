@@ -993,6 +993,18 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
+### An 11 s renderer stall: index slot reads and a remap wait on each other
+- **Goal:** slot reads at an Execute never wait for a remap's mapping work (or the reverse) for longer than the
+  mapping takes on its own.
+- **Known (Seen on: the presentwait measurement build, greenfield/main + counters, RX 9070 XT, boat start 300 s;
+  run <scratch>/presentwait/runs/m-boat, lat.txt):** once, at present ~846, one Execute took 11,380 ms, 11,374 ms of
+  it in "slot_reads at Execute (index slots)". It overlapped remap 715154 on the streaming queue: taken 56 us after
+  its release, done 11.4 s later, at the same moment the renderer went on ("page-mapping copy 715154 ... not done after
+  5 s", given up 1, longest remap 11,395 ms). So the two most likely blocked each other (umem's locks or a bind flush);
+  not seen in the earlier 300 s boat runs (long-main, long-c). One occurrence: a hang risk, not yet explained.
+- **Start:** the lat trace of m-boat; the locks the slot reads take (`umem` lookups, `TitleMemory::locate`) against
+  the remapper's mapping work (`umem/src/binds.rs`, `mapping.rs`); a stack dump of both threads if it happens again.
+
 ### Reads of pages while their remap is under way
 - **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
   queues' work stay allowed (the console does not order them against it either).
