@@ -916,8 +916,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   translations had the access. The Series X rare loss on post-#34 builds is the same bug (data-dependent branch);
   the older one-time fault before #34 is not explained by it. **Fix:** branch `ss75-devloss` (`raw_twin` moves only
   raw reads; TRANSLATOR_VERSION 13), merged: Series S boat and prison 120 world s each, no fault (main faulted at
-  present ~920); validation run without new errors; Series X picture gates prison and boat pass. Rechecks wanted:
-  the RX 9060 XT and RX 6650 XT Series S runs of issue #75, and a long Series X run. What stays open here is the
+  present ~920); validation run without new errors; Series X picture gates prison and boat pass.
+  **Rechecked on: 1fab7d5 and dfb18d9 (issue #75, RX 6650 XT, Series S): no fault** over several runs (it faulted
+  seconds into loading before). That run's café cutscene renders black (menu and skip prompt render): a separate
+  issue. Rechecks still wanted: the RX 9060 XT Series S run and a long Series X run. What stays open here is the
   older one-time fault from before #34.
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
