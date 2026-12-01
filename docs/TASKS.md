@@ -467,6 +467,17 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `apps/victory/src/run.rs`, `crates/victory-loader/src/windows.rs` (`spawn_main`),
   `crates/victory-hle/src/modules/kernel.rs`.
 
+### Every exit closes the unix gate first
+- **Goal:** no process exit lets Wine unwind a thread that is inside a unix call, so a teardown never adds
+  `panic in a function that cannot unwind` (from `vkback_unix::live_done`) on top of the real cause.
+- **Known:** `crates/victory-gpu/src/unixgate.rs` lists the exit paths that call `unixgate::close()` and two that do
+  not: the loader's `end_process` after the 5 s detach deadline (`crates/victory-loader/src/threads.rs`; it may not
+  take locks or the heap there) and a crash of our own code. A contributor caught that abort at the end of an exit-1
+  run (issue #60; it was not the first event). Seen on: f4dc80f.
+- **Next:** close the gate in `end_process` with atomics only (a refusal flag, then wait for `INSIDE` to drain), or
+  close it earlier in the loader's shutdown; a run ended through the detach deadline must not print the panic.
+- **Start:** `crates/victory-gpu/src/unixgate.rs`, `crates/victory-loader/src/threads.rs`, `apps/victory/src/run.rs`.
+
 ### The title drops to one draw a frame (boat runs, after a cutscene)
 - **Goal:** find why the title sometimes draws only one draw a frame (a black screen) and, once, never leaves it.
 - **Known:**

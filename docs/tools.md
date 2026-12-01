@@ -136,6 +136,13 @@ time and owner (a docs/TASKS.md heading that quotes the kind's text; open issues
 after every game run"). `tools/play.sh` runs it when the game exits (`LOUD_ISSUES=1` adds the issue lookup);
 `--strict` exits 3 when a kind has no owner. Matching rules are in the script's docstring.
 
+### Thread stacks at set times (VICTORY_STACKS)
+`VICTORY_STACKS=<s>,<s>,...` (victory-loader `stacks.rs`; `VICTORY_STACKS_REGS=1` adds registers) prints every
+thread's stack as module+rva at those seconds: the way to find what the title waits on. **Limit:** it suspends each
+thread with `SuspendThread`, which Wine delivers as SIGUSR1; a run with it once ended in a nested exception inside
+Wine's `usr1_handler` that the same run without it did not show (issue #62). So in a crash hunt, a fault right after
+a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the title's.
+
 ### Rule-32 errors and strict mode (VKB_STRICT)
 - **Answers:** which title data or calls broke what our code expects in a run (unknown resources, uncommitted memory,
   address 0 handed to the GPU, unsupported views/copies, short title structs, unmapped formats/topologies, clamp.comp
