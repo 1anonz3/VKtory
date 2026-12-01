@@ -620,8 +620,6 @@ pub struct VulkanBackend {
     /// Direct mode: a draw or dispatch was recorded after the open clamp prologue took its place
     /// (gpu-hints #5 count in `execute_indirect`).
     wrote_after_pro: bool,
-    /// Precise: narrow barrier source scopes to the stages that ran since the last barrier (VKB_NARROW=0 off).
-    narrow: bool,
     /// Stages and write accesses of work recorded since the last barrier.
     since: (vk::PipelineStageFlags2, vk::AccessFlags2),
     /// Ops recorded in the current epoch body.
@@ -924,13 +922,12 @@ impl VulkanBackend {
                 epoch_clamps: vec![],
                 clamp_pro: None,
                 wrote_after_pro: false,
-                narrow: crate::envc!("VKB_NARROW").map_or(true, |v| v != "0"),
                 since: (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
                 body_ops: 0,
                 clear_convert: true,
                 pass_open: None,
                 bound: (vk::CommandBuffer::null(), [vk::Pipeline::null(); 2], [vk::PipelineLayout::null(); 2]),
-                marks_on: crate::envc!("VKB_MARKS").map_or(true, |v| v != "0"),
+                marks_on: true,
                 mark_tags: vec![],
                 prof_tags: gpuprof::ProfTags::default(),
                 prof_indirect: vec![],
@@ -3154,61 +3151,9 @@ impl VulkanBackend {
                 }
             }
             eprintln!("[watch] cbv views seen: {zero} all-zero, {nonzero} non-zero (first 64 bytes)");
-            self.gpu_compare();
             self.watch_save(words);
     }
 
-    /// `VKB_GPUCMP=<slot>:<offset hex>:<len hex>[,...]` (with `VKB_WATCH_SHADER`, per-op mode): the bytes of
-    /// slot `<slot>`'s buffer view at `<offset>` as the GPU reads them (a copy through the same
-    /// buffer and offset the view is bound with, `locate_span`) against the CPU's view of the same
-    /// title memory. In-place memory: they must match; a mismatch means the view is bound over the wrong
-    /// pages. Owner: greenfield/geometry; reason: culling inputs (geometry.md, heap 17); removal: once
-    /// the world's buildings draw and the question is answered.
-    fn gpu_compare(&mut self) {
-        let Ok(list) = crate::envc!("VKB_GPUCMP") else { return };
-        for spec in list.split(',') {
-            let p: Vec<&str> = spec.split(':').collect();
-            let (Some(slot), Some(off), Some(len)) = (
-                p.first().and_then(|s| s.parse::<u32>().ok()),
-                p.get(1).and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()),
-                p.get(2).and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()),
-            ) else {
-                continue;
-            };
-            let Some(d) = self.slot_dbg.get(&slot).cloned() else {
-                eprintln!("[gpucmp] slot {slot}: no view");
-                continue;
-            };
-            // The decoded buffer view's start (`write_buffer_view` appends it), else the description's own.
-            let decoded = d.split("=> buffer 0x").nth(1).and_then(|r| u64::from_str_radix(r.split('+').next()?, 16).ok());
-            let Some(base) = decoded.or_else(|| watch_view_address(&d)) else {
-                eprintln!("[gpucmp] slot {slot}: no buffer address in {d}");
-                continue;
-            };
-            let a = base + off;
-            let Some(loc) = self.tm.as_ref().and_then(|t| t.locate_span(a, len)) else {
-                eprintln!("[gpucmp] slot {slot} {a:#x}: not located");
-                continue;
-            };
-            let n = len.min(loc.remaining) & !3;
-            let committed = self.tm.as_ref().is_some_and(|t| t.is_committed(a, n));
-            let Ok(hb) = self.d.buffer(n, vk::BufferUsageFlags::TRANSFER_DST, true) else { continue };
-            let r = self.d.one_shot(|cb| unsafe { self.vk.cmd_copy_buffer(cb, loc.buffer, hb.buf, &[vk::BufferCopy { src_offset: loc.offset, dst_offset: 0, size: n }]) });
-            let gpu = unsafe { std::slice::from_raw_parts(hb.ptr as *const u32, (n / 4) as usize) }.to_vec();
-            self.d.free_buf(hb);
-            let cpu: Vec<u32> = if committed { (0..n / 4).map(|i| unsafe { std::ptr::read_volatile((a as *const u32).add(i as usize)) }).collect() } else { vec![] };
-            let diff: Vec<usize> = (0..gpu.len()).filter(|&i| cpu.get(i) != Some(&gpu[i])).collect();
-            let nz = gpu.iter().filter(|w| **w != 0).count();
-            eprintln!("[gpucmp] slot {slot} view {base:#x} +{off:#x} = {a:#x} len {n:#x} (asked {len:#x}, located remaining {:#x}, cpu committed {committed}, copy {r:?}): {} of {} words differ, {nz} non-zero on the GPU", loc.remaining, diff.len(), gpu.len());
-            for &i in diff.iter().take(6) {
-                eprintln!("[gpucmp]   word {i:#x}: cpu {:x?} gpu {:#x}", cpu.get(i), gpu[i]);
-            }
-            for row in gpu.chunks(12).take(8) {
-                let f: Vec<String> = row.iter().map(|x| format!("{:.4}", f32::from_bits(*x))).collect();
-                eprintln!("[gpucmp]   {row:x?} = {}", f.join(" "));
-            }
-        }
-    }
 
     fn barrier_all(&self, cb: vk::CommandBuffer) {
         let b = vk::MemoryBarrier::default().src_access_mask(vk::AccessFlags::MEMORY_WRITE).dst_access_mask(vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE);

@@ -266,13 +266,27 @@ to translate or compile new shaders are exempt and reported separately.
   without a render target) may have fixed it, so retest on current main first.
 - **Start:** `docs/learnings/running-the-game.md` (captures), `greenfield/vkback/src/pixprobe.rs`.
 
+### 8 GB cards: textures refused and refill thrash
+- **Goal:** the title stays playable on 8 GB cards: what does not fit is evicted or placed elsewhere, never left empty
+  (README "Supported hardware": changes that fit less memory are welcome, no separate low-memory design).
+- **Known (issue #103, Seen on: f6ce4d0):** RX 6650 XT (RDNA2, 8 GB), Mesa 26.1.6, 3840x1600, Series X version.
+  Character faces render black and interiors (the prison cell) almost black; an outdoor cutscene renders right.
+  One 2-minute stats window: `texture refused (VRAM budget)` 110,651 (+2,415 that window), `texture title memory
+  partly unmapped` 99,582, `texture refill put off: none of its memory is mapped` 93,384. Over the run the
+  refreshed-texture total climbs to ~30 GB while fps falls from 30 to 5-7 (recording 15-88 ms a frame), and
+  slots retried after a refusal reach 55k: textures are refused, refilled and refused again. Refused textures stay
+  empty (black), which fits the faces and rooms. The same mechanism is a suspect for "Black world after long
+  sessions" (whose Known already says to force it with a smaller VRAM budget): an 8 GB card may be its fastest repro.
+- **Start:** `greenfield/vkback/src/slotwrite.rs` ("texture refused (VRAM budget)"), `greenfield/vkback/src/residency.rs`,
+  `greenfield/vkback/src/arena.rs`; "Memory placement: VRAM vs GTT" above.
+
 ### Black world after long sessions
 - **Goal:** the static world stays lit over hours of play.
 - **Known:** the black areas grow over ~30 minutes of mixed play (cutscenes, day/night, location changes) and
   vanish after a reload, so it is state that goes bad, not a translation bug. Image arena size stays flat (no
   leak), but fragmentation grows (free space inside blocks 0.8 -> 2.0 GB). Suspects: texture lifetime bookkeeping
   (about 11 maps per texture, four different let-go sequences), GI/irradiance cache state, remaps. Try to force it
-  early with a smaller VRAM budget.
+  early with a smaller VRAM budget (an 8 GB card shows black faces and rooms within minutes: "8 GB cards" above).
 - **Start:** `greenfield/vkback/src/residency.rs`, `greenfield/vkback/src/srclife.rs`,
   `greenfield/vkback/src/placed.rs`; `docs/learnings/memory-timeline.md`, `docs/learnings/tex-letgo.md`.
 

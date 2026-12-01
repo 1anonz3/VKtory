@@ -170,10 +170,10 @@ whether something would be accepted. How to write a bug report: [docs/bug-report
 days; that is not a rejection.
 
 **Keep the game out of issues, pull requests and comments.** No screenshots, videos, game files, shader dumps
-or captures, and no story, characters, places or other game content. Describe problems technically: the scene
-("the boat start", "the prison cell"), what renders wrong, frame times, logs with our own messages. Technical
-identifiers our tools print (shader hashes, pass and shader names) are fine. Posts that break this get edited or
-removed.
+or captures, no story or plot, and no character names. Plain descriptions of where you are and what looks wrong
+are fine and wanted: "the boat start", "the café cutscene", "a character's face is black", "the prison yard".
+Add what renders wrong, frame times and logs with our own messages. Technical identifiers our tools print
+(shader hashes, pass and shader names) are fine. Posts that break this get edited or removed.
 
 What keeps a fork mergeable:
 
