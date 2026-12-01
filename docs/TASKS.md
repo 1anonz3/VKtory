@@ -852,6 +852,12 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** not reproduced in 7 runs (~16 world minutes), including runs under the validation layer with GPU-assisted
   descriptor checks and a descriptor-buffer sentinel; none of vkback's own candidates is supported by evidence. Turn
   on the bind log in long runs so the next fault decodes.
+  **Reproduced on another card (issue #75):** RX 9060 XT (RDNA4, GFX1200), Mesa 26.3.1, Proton Experimental 11,
+  4K output, warm store, standing in the open world: 2 of 3 long runs fault, SQC data read with `PERMISSION_FAULTS 3`
+  in RADV's own VA range (`0x80001e96a000`, `0x80001e800000`; kernel: thread `vkback-submit`), then device loss.
+  Series X faulted ~6 min after world entry, **Series S ~30 s after** (the fastest repro so far). Not a title-window
+  address; loud summary shows only owned kinds. Next: one run with `UMEM_BINDLOG=1` there decodes the page to its
+  object (the reporter offered). Seen on: 445a596 (first on d084757).
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
