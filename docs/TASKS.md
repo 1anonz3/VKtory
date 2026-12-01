@@ -605,8 +605,6 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** opt-in paths nobody enables (`port_descriptors.rs`, 519 lines; `titlewrite` + decode, ~1,100 lines),
   a test-only `Written::Value`, root-signature tests that fail on every run because the host D3D12 serializer is
   gone, write watching requested on every title reservation although nothing reads it (removal decided).
-  `VICTORY_AB` (`ab.rs`) is broken: nothing starts a phase any more, so a switch named in it is off for the whole run
-  instead of alternating (issue #40, code reading). Remove it and its readers' hooks (AGENTS.md rule 2). Seen on: 73ee0ab.
 - **Start:** `crates/victory-gpu/src/`, `crates/victory-hle/src/modules/xmem.rs` (`MEM_WRITE_WATCH`).
 
 ### The root workspace's rustc lints everywhere
