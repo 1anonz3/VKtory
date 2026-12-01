@@ -221,6 +221,20 @@ to translate or compile new shaders are exempt and reported separately.
   `greenfield/vkback/src/arena.rs`, `greenfield/vkback/src/residency.rs`; `docs/learnings/memory-placement.md`,
   `docs/learnings/prison30.md`, `docs/learnings/vram-3.md`.
 
+### Tiled textures without a copy (idea, to measure first)
+- **Goal:** find out whether sampling the console's tiled textures where they lie (the detile done in the
+  translated shader at each read) beats keeping a converted copy, and drop the copy if it does.
+- **Known (Seen on: 63a18bf, RX 9070 XT, boat start):** umem lets the GPU read buffers where the game wrote them, but
+  a tiled texture (85,681 swizzled and 684 XOR against 24,038 linear in one boat run) cannot be sampled in place:
+  the card's own tiling differs and Vulkan cannot select the console's. vkback detiles each into a Vulkan image
+  (2.6 GB of copies in that run) and keeps it current through the texture watch (1,045,250 writes reported, 632,107
+  textures marked) and the texture refresh. Reading the console layout in the shader would remove the copy, the
+  watch and the refresh, at the cost of slower sampling (no hardware filtering across tiles, address math per read).
+  Not measured; no evidence yet that it pays.
+- **Start:** `greenfield/frame/src/tiling.rs` (the layouts), `greenfield/vkback/src/fill.rs` (GPU detile), the
+  texture watch (`watch.rs`); a first step is a cost model: texture-refresh GPU ms and watch CPU ms against an
+  estimate of per-sample cost on one heavy pass.
+
 ### Seconds-long title stalls
 - **Goal:** find what the title waits for when it delivers no frame for 0.3-2.6 s.
 - **Known:** seen at 13-43 s and ~104 s into the boat run; the presenting thread is blocked, not busy (on the CPU
