@@ -721,7 +721,12 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `crates/victory-gpu` (`ROOTS`), so victory-hle's switches (`VICTORY_DSP_*`, `VICTORY_XMA_DUMP`,
   `VICTORY_AUDIO_CAPTURE`, ...) are never checked: 44 `VICTORY_*` names there are not in `toggles.txt`, and
   listing one fails the test because nothing in `ROOTS` reads it (issue #65). Seen on: 2e913f9d3 (main, counted).
-- **Next:** add `crates/victory-hle` to `ROOTS`, then list each switch, or delete the ones nobody needs (rule 2).
+  Since PR #79 the walk covers victory-hle and its 28 switches are listed, so a new one can't slip in unlisted.
+  Most definitions give a reason but no owner or removal condition yet.
+- **Next:** give each switch an owner and a removal condition at its definition, or delete it (rule 2). First the
+  `ab` ones whose question looks answered (default on, `0` turns off): `VICTORY_MAP_LEAN`, `VICTORY_SECTION_WINDOW`,
+  `VICTORY_INPLACE_COMMIT`, `VICTORY_PORT_CONSTANTS`, `VICTORY_DSP_CONVOLVE`. `VICTORY_DSP_GAIN` falls back to its
+  default when the value does not parse, which rule 2 now forbids, and it tunes a constant (rule 9b).
 - **Start:** `greenfield/vkback/tests/policy.rs`, `greenfield/tools/policy/toggles.txt`, `crates/victory-hle/src/`.
 
 ### One unix library
