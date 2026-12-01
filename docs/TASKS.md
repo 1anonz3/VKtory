@@ -924,20 +924,25 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   present ~920); validation run without new errors; Series X picture gates prison and boat pass.
   **Rechecked on: 1fab7d5 and dfb18d9 (issue #75, RX 6650 XT, Series S): no page fault** over several runs (it
   faulted seconds into loading before). The café cutscene renders black, and one run lost the device to a GPU hang
-  there: "Series S café cutscene: black, and one GPU hang" below. Rechecks still wanted: the RX 9060 XT Series S run
+  there: "Series S: cutscenes render black, and one GPU hang" below. Rechecks still wanted: the RX 9060 XT Series S run
   and a long Series X run. What stays open here is the older one-time fault from before #34.
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### Series S café cutscene: black, and one GPU hang
-- **Goal:** the Series S version renders the café cutscene and does not hang the GPU there.
+### Series S: cutscenes render black, and one GPU hang
+- **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
 - **Known (issue #75 comments, Seen on: 1fab7d5 and dfb18d9):** RX 6650 XT (RDNA2, 8 GB), Series S version. The
   café cutscene renders black while audio plays; the pause menu and the skip prompt before it render. Every run
   so far (several, dfb18d9). On 1fab7d5 (first start, 3,336 shaders translated in 71 s) the device was lost at present
   1986 to a GPU hang, not a page fault: kernel `ring gfx_0.0.0 timeout, signaled seq=5993885, emitted seq=5993887`
   (thread `vkback-submit`), ring reset, no `GCVM_L2_PROTECTION_FAULT_STATUS`; vk.log ends with `timeline wait failed`
-  and `DEVICE LOST at present 1986`. A devcoredump exists on that machine. Not known yet: whether the Series X
-  version shows the same scene, whether the hang repeats, and whether black and hang share a cause.
+  and `DEVICE LOST at present 1986`. A devcoredump exists on that machine.
+  **a2a073a (same card):** the Series X version renders the café scene (some textures missing, as in #103); Series S
+  stays black there and in the prison cell, audio playing. F9 at the café start (Series S): in that window the
+  present waited 1,230 ms for the remapper, the submit thread 1,574 ms on umem's bind lock (`umem/src/binds.rs:480`,
+  81 waits) and 1,805 ms in vkQueueSubmit with the bind flush; 11,535 placed images made. So it is the Series S
+  version on this card, not the scene. Not known yet: whether black and hang share a cause, and whether the
+  reference card shows the black scenes (its Series S runs since the #75 fix were 120 s boat and prison starts).
 - **Start:** an F9 mark while it is black (`vkback mark`, the stats window after it); the hang's devcoredump ring
   and IB sections; "Rare device loss on a command buffer page" above for the fault-side tools.
 
