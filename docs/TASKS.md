@@ -462,7 +462,14 @@ to translate or compile new shaders are exempt and reported separately.
   (`write_null_slot`) for every other "nothing there" case, and the device has `nullDescriptor`. Check the old
   D3D12 path's null-view handling first (rule 8), then `resource == 0` -> `write_null_slot`; delete `null_view`
   and its `nulls` cache.
-- **Start:** `greenfield/vkback/src/slotwrite.rs`, `greenfield/vkback/src/imgview.rs`.
+  **Same question for placed views with no address (issue #123, Seen on: cab86d1):** `frame::texture` gives them
+  `Source::None` ("texture without contents (no address (null placed view) and not in host.bin)", ~400-450 a run,
+  constant after load) and vkback makes the image without a fill, so a draw sampling one reads whatever the arena
+  memory held. Find whether any draw samples them, and what the console reads at address 0; then the same null
+  descriptor, or a loud failure if it can't happen on the console. (The XOR render targets and depth in the same
+  list are host-rendered, `docs/learnings/xor-swizzle.md`: no contents to fill.)
+- **Start:** `greenfield/vkback/src/slotwrite.rs`, `greenfield/vkback/src/imgview.rs`,
+  `greenfield/frame/src/texture.rs` (`Source::None`), `greenfield/vkback/src/fill.rs`.
 
 ### Silent defaults for title values
 - **Goal:** a title value outside D3D12's set fails loudly (rule 32) instead of becoming a default.
