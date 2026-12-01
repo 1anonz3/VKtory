@@ -933,6 +933,23 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
+### Linear textures no longer in place
+- **Goal:** linear textures are bound over their title memory again (no fill, no copy) wherever the console's
+  layout matches, with a valid bind.
+- **Known (issue #121, Seen on: cab86d1, RX 9070 XT, house walk 180 s):** `linear texture in place: DMA-BUF image
+  unsupported (usual path)` 15,381 in one window; issue #103 (d1d6f39, RX 6650 XT): `tiling: linear 23348 (in place
+  0)`. Before #30 (2026-12-01, `imgmake.rs`: the DMA-BUF handle type is required for the bind to be valid,
+  VUID-vkBindImageMemory-memory-02728) most were in place (11-26 tex-r3: 14,795 of 16,459), with an invalid bind;
+  #30 reported 27 fallbacks in the house scene. So since #30 every linear texture is filled and copied. Lead to
+  check first (not verified): RADV may offer DMA-BUF images only with `VK_EXT_image_drm_format_modifier` tiling
+  (`DRM_FORMAT_MODIFIER_EXT`, modifier `DRM_FORMAT_MOD_LINEAR`), not `TILING_LINEAR`; also check whether
+  `MUTABLE_FORMAT` or the usage set is what fails the query. The note's "(usual path)" says the fallback is
+  expected; it is not.
+- **Start:** `greenfield/vkback/src/imgmake.rs` (the `get_physical_device_image_format_properties2` query),
+  `umem::memory_of`; `docs/learnings/vkback-live-textures-pipelines.md` ("Linear textures in place"). Evidence: the
+  `tiling: linear N (in place M)` counts, the validation run (02728 stays gone), and the texture-refresh GPU ms
+  (`op: texture refresh`, gpuprof) before and after.
+
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
 - **Known (issue #75 comments, Seen on: 1fab7d5 and dfb18d9):** RX 6650 XT (RDNA2, 8 GB), Series S version. The
