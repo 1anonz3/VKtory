@@ -285,6 +285,17 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `crates/victory-gpu/src/list.rs` (ignored method), `greenfield/vkback/src/pipestate.rs`,
   `crates/victory-shader/src/emit/`.
 
+### The Series S version at parity
+- **Goal:** the title's Series S version (`--console series-s`) runs as on a real Series S, as the Series X version
+  runs as on a Series X (AGENTS.md "Goal", maintainer 2026-12-01).
+- **Known:** the launcher passes `--console series-s` through to the title (victory-hle `xgame.rs`), but
+  `tools/play.sh` has no switch for it (issue #43 passed it by hand), and no reference scene, screenshot set or
+  validation run covers it; every run and measurement so far is the Series X version. Issue #43 measured Series S
+  mode on the reference card: the geometry passes scale with its lower resolution, the RT/GI walkers do not.
+- **Next:** a `play.sh`/run-script switch for the Series S version; then the standard scenes, the validation run
+  and loud summary in Series S mode, and a list of what differs from the Series S console.
+- **Start:** `crates/victory-hle/src/modules/xgame.rs`, `tools/play.sh`, `docs/SCENES.md`.
+
 ### Ray tracing and GI parity
 - **Goal:** the ray-traced lighting matches the console.
 - **Known:** the structure builder now gets valid headers and the prison cell is lit with directional bounce light.

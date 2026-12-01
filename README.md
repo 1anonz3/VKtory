@@ -19,8 +19,9 @@ repository holds no game files, shaders, captures, saves or data tables (see
 - **Not 30 fps yet.** The title targets 30 fps. On the reference system (RX 9070 XT) the reference scenes run at
   roughly 22-23 fps, with long stalls and hitches while the world streams in. See
   [docs/TASKS.md](docs/TASKS.md) for the current numbers.
-- **Not at console parity yet.** Lighting, ray tracing, LOD transitions and other effects still differ from the
-  console in places, some things are missing (e.g. headlights cast no light), and there are known visual bugs.
+- **Not at console parity yet.** The goal is parity with both versions of the title: the Series X version as on a
+  Series X and the Series S version as on a Series S. Lighting, ray tracing, LOD transitions and other effects still
+  differ from the console in places, some things are missing (e.g. headlights cast no light), and there are known visual bugs.
   The list of known issues is in docs/TASKS.md.
 - **No builds are published.** There are no releases, binaries or installers, and there won't be until it is
   ready. You build it yourself, and you need your own copy of the title.

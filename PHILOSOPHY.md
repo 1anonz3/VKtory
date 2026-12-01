@@ -9,6 +9,9 @@ The goal is to run the title the way the console runs it: same results, same tim
 have to choose, the question is never "what looks good?" or "what makes the symptom go away?", but "what does the
 console do?". A change names the console behaviour it reproduces.
 
+"The console" means both consoles the title ships for: the Series X version has to run as on a Series X, and the
+Series S version as on a Series S. A fix that makes one right and leaves the other wrong is half a fix.
+
 ## Correct beats good-looking
 
 A technically correct fix stays, even if it makes something look or play worse for now. Correct code that shows a
