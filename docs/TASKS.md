@@ -14,6 +14,8 @@ Ground rules that apply to every item:
   one scene). Compare interleaved runs of each build, and judge by frame time, not by one thread's time.
 - **Fail loudly.** A clamp, default, zero or skip of title data is either quoted console behaviour or a counted,
   logged error (see "Loud-fail counters" below). No silent fallbacks.
+- **A bug item names the commit it was seen on** (`Seen on:`). Before working on it, retest on current main:
+  a later fix may already have removed it.
 
 ---
 
@@ -245,6 +247,8 @@ to translate or compile new shaders are exempt and reported separately.
 - **Known:** the lamp glare draws, so the light source exists; the projected or spot light contribution is missing.
   Not known whether it is a regression. Start with a capture of the bad frame, then look at spot/projected light
   passes.
+- **Seen on:** a build from 2026-11-29, before VKtory's first public commit. Not rechecked since; PR #19 (draws
+  without a render target) may have fixed it, so retest on current main first.
 - **Start:** `docs/learnings/running-the-game.md` (captures), `greenfield/vkback/src/pixprobe.rs`.
 
 ### Black world after long sessions

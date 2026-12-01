@@ -225,6 +225,10 @@ the platform layer, not emulation.
     This holds for existing code too: when you touch code that handles a case we never produce (a format,
     flag or branch no caller can reach), remove that handling in the same change, so the impossible case
     fails loudly where it would first appear.
+34. **A bug report names the commit it was seen on.** An issue or task that reports wrong behaviour says
+    which commit showed it (`Seen on: <commit>`); a later recheck adds `Rechecked on: <commit>`. A fix often
+    removes more than the bug it was made for (PR #19 fixed issue #32's black character tab), so a report
+    without its commit can't tell whether it predates such a fix.
 
 ## Performance measurements
 
