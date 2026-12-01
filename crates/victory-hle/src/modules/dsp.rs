@@ -42,7 +42,7 @@ mod convolve;
 
 /// Whether mono convolutions are computed (`VICTORY_DSP_CONVOLVE=0`: not).
 /// An A/B switch against the pre-convolution build. Owner and removal: the
-/// DSP task, docs/TASKS.md "Player voice silent in phone calls"; removed
+/// DSP task, docs/TASKS.md "Phone calls, TVs and reverb through the audio DSP"; removed
 /// once the computed convolutions have settled in (verified in the game
 /// 2026-11-30) and the scaling question below is answered.
 fn convolve_on() -> bool {

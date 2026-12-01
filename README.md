@@ -82,7 +82,6 @@ prison cell both the GPU (~35 ms a frame, mostly ray-tracing and GI compute) and
 - Frame-time spikes while the world streams in; occasional multi-second stalls.
 - Car headlights cast no light.
 - After 30+ minutes, parts of the static world can turn black (reloading a save fixes it).
-- The player character's voice is silent in phone calls.
 - LOD cross-fades draw both levels.
 - No vsync yet: frame-time variation reaches the screen directly.
 - The first start after a translator change is slow while shaders are translated again.

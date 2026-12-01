@@ -54,7 +54,6 @@ Known visible issues:
 - Car headlights show their glare but cast no light on the road (street lamps do).
 - In long sessions (30+ minutes of mixed play) parts of the static world slowly turn black and stay black; a reload
   from a save made at that spot looks fine.
-- The player character's voice is silent during in-game phone calls; the other voices and sounds play.
 - LOD cross-fades draw both levels at every pixel (the title's per-pixel sample mask is ignored), so fades can
   look doubled or z-fight.
 - Streaming dips and hitches while the world streams in, and seconds-long stalls now and then.
@@ -486,9 +485,10 @@ to translate or compile new shaders are exempt and reported separately.
 - **Next time it hangs:** keep the game open and take thread stack dumps of the title: they show what it waits on.
 - **Start:** `greenfield/tools/frec/frames.py`, `docs/learnings/boat30.md`.
 
-### Player voice silent in phone calls
-- **Goal:** the player character's lines play during phone calls.
-- **Known:** caller voice and ring tones play; no audio warning in the log. The world's speakers (TVs, phone
+### Phone calls, TVs and reverb through the audio DSP
+- **Goal:** everything the title sends through the audio DSP is heard as on the console, at the console's level.
+- **Known:** in phone calls the caller's side was silent (the player's lines and the ring tones played; this item
+  first had it the wrong way round, maintainer 2026-12-01). The world's speakers (TVs, phone
   calls) and the reverb returns go through the audio DSP's convolutions alone; our DSP module completed every
   convolution with silence, so they were silent.
 - **Done (2026-11-30, verified in the game the same evening):** mono 1024-frame convolutions are computed,
