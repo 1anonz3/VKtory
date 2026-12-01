@@ -31,6 +31,10 @@ repository holds no game files, shaders, captures, saves or data tables (see
 If you want to help get it there, start with [CONTRIBUTING](#contributing) and
 [PHILOSOPHY.md](PHILOSOPHY.md). If you want to play the game, this is not for you yet.
 
+> **Found a bug?** Read **[How to report a bug](docs/bug-reports.md)** first: what to collect, a template to
+> copy, and what must stay out of issues (no screenshots or game content). It's written for players, not just
+> developers.
+
 ## How it works
 
 | Part | Where | What it does |
@@ -150,7 +154,7 @@ switch (`VKB_*`, `UMEM_*`, `VICTORY_*`) is documented where it is read, and list
 [docs/TASKS.md](docs/TASKS.md) or anything else you want to work on, including NVIDIA, Intel or Windows
 support, and do it in your own fork. Once you have something that works and is measured, open a pull request
 and we talk about merging it. Issues are for bugs you can show and findings you measured, not for asking
-whether something would be accepted.
+whether something would be accepted. How to write a bug report: [docs/bug-reports.md](docs/bug-reports.md).
 
 **Expect slow answers.** This is a one-person project. Issues and pull requests can sit without a reply for
 days; that is not a rejection.
