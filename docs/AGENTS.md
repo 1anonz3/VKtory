@@ -37,9 +37,13 @@ the platform layer, not emulation.
    at our own code by function or file name, never by line number, which goes stale with the next edit
    (PR #15).
 4. **File size:** a warning above 800 lines, a build failure above 1,500 lines (tests excluded). Split
-   by responsibility, not by line count. *Check:* vkback's `tests/policy.rs`; current offenders are
-   allowlisted with their line counts in `greenfield/tools/policy/oversize.txt` and fail only when
-   they grow.
+   by responsibility, not by line count: when a file is too large, name the responsibilities it holds
+   and move each into its own file. Moving a few functions or squeezing lines to get under a count is
+   not a split. A file that really holds one responsibility too large to split gets an exception: its
+   line in `oversize.txt` carries ` -- <why it cannot be split>`, and the maintainer approves it.
+   *Check:* vkback's `tests/policy.rs`; current offenders are listed with their line counts in
+   `greenfield/tools/policy/oversize.txt` (debt without a reason, exceptions with one) and fail when
+   they grow; a debt count is never raised.
 5. **No silent drops.** Every skipped, nulled, clamped or dropped operation is either documented console
    or reference behaviour, quoted at the site (rule 9b), or an error (rule 9); there is no third kind of
    "counted fallback". What D3D or vkd3d-proton simply does (a render area clipped to the smallest target)
@@ -247,7 +251,7 @@ the platform layer, not emulation.
     second path for unsupported setups (PR #52: sparse title windows without DMA-BUF export; PR #66: the
     convolution moved onto the title's thread when its worker did not start). An optional fast path whose
     usual path is equally correct is not such a second path (a linear texture placed in title memory where
-    the driver allows it, `imgmake.rs`). Two copies of the same logic are one path too many: one helper
+    the driver allows it, `imgmake.rs`; optional device features: rule 38). Two copies of the same logic are one path too many: one helper
     (PR #64's two drain loops, PR #27's two zero buffers).
 34. **A bug report names the commit it was seen on.** An issue or task that reports wrong behaviour says
     which commit showed it (`Seen on: <commit>`); a later recheck adds `Rechecked on: <commit>`. A fix often
@@ -274,6 +278,16 @@ the platform layer, not emulation.
     becomes a task marked as one, with the commit it worked on and the one it broke on (rule 34). *Why:* the
     longer a regression sits, the more changes land on top of it and the harder it is to find (PR #30 was right
     to declare the DMA-BUF handle type; the in-place binds it lost are issue #121, fixed next).
+38. **An optional device feature may make supported hardware faster; hardware without it keeps a working
+    path.** We may use an extension or feature that only some supported hardware offers (`VK_EXT_descriptor_heap`
+    on current RADV, for example) to make the game faster there, as long as hardware without it keeps a complete,
+    correct path that a contributor can run. The choice is made once, at device creation, from what the device
+    reports, and the log says which path was chosen. Both paths are kept working: each change that touches one
+    checks the other, and the reference card can run the fallback on request (an environment switch), so it is
+    tested without other hardware. This is not the "second path" rule 33 forbids: that rule is about cases that
+    cannot happen and capabilities we require; this one is about supported hardware that lacks an optional
+    feature. *Why:* optimizing for the reference card must not make the game unusable on the other cards
+    contributors play on (RDNA2 and newer on RADV).
 
 ## Performance measurements
 

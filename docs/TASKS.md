@@ -108,6 +108,12 @@ to translate or compile new shaders are exempt and reported separately.
   bind only on the GPU, with no host mapping (host mmap calls per boat run 650k -> 296k, mapping work 22.5 -> 15.8 s).
   What is left is the GPU side: `vkQueueBindSparse` takes ~37 s summed over ~97k flushes (~0.38 ms each). Fewer,
   larger merged bind flushes are the next lever.
+  **The 1% lows are these waits (Seen on: b129dd461 and the in-place fix 363e704d6, RX 9070 XT, boat start, 300 world
+  s each):** the renderer was blocked on a deferred remap at presents for 12.4 s (main, longest 334 ms) and 10.5 s
+  (fix, longest 217 ms); 8,452 and 8,960 remaps released, 7.8 and 7.1 ms each from release to done, longest 355 and
+  534 ms (vk.log "deferred remaps released"). Shader compilation is not a cause there: the pipeline warm-up makes the
+  whole store in ~2-3 s and the runs show 8 pipeline stalls in all. So the frame-time spikes come from remaps, and this
+  task plus "Remap release behind the submission thread" are what removes them.
 - **Start:** `greenfield/umem/src/` (binds, views), `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/boat30.md`, `docs/learnings/stream-spikes.md`.
 
@@ -220,6 +226,20 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/umem/src/lib.rs`, `crates/victory-hle/src/modules/umem.rs` (`TITLE_VRAM_MAX`),
   `greenfield/vkback/src/arena.rs`, `greenfield/vkback/src/residency.rs`; `docs/learnings/memory-placement.md`,
   `docs/learnings/prison30.md`, `docs/learnings/vram-3.md`.
+
+### Tiled textures without a copy (idea, to measure first)
+- **Goal:** find out whether sampling the console's tiled textures where they lie (the detile done in the
+  translated shader at each read) beats keeping a converted copy, and drop the copy if it does.
+- **Known (Seen on: 63a18bf, RX 9070 XT, boat start):** umem lets the GPU read buffers where the game wrote them, but
+  a tiled texture (85,681 swizzled and 684 XOR against 24,038 linear in one boat run) cannot be sampled in place:
+  the card's own tiling differs and Vulkan cannot select the console's. vkback detiles each into a Vulkan image
+  (2.6 GB of copies in that run) and keeps it current through the texture watch (1,045,250 writes reported, 632,107
+  textures marked) and the texture refresh. Reading the console layout in the shader would remove the copy, the
+  watch and the refresh, at the cost of slower sampling (no hardware filtering across tiles, address math per read).
+  Not measured; no evidence yet that it pays.
+- **Start:** `greenfield/frame/src/tiling.rs` (the layouts), `greenfield/vkback/src/fill.rs` (GPU detile), the
+  texture watch (`watch.rs`); a first step is a cost model: texture-refresh GPU ms and watch CPU ms against an
+  estimate of per-sample cost on one heavy pass.
 
 ### Seconds-long title stalls
 - **Goal:** find what the title waits for when it delivers no frame for 0.3-2.6 s.
@@ -439,8 +459,12 @@ to translate or compile new shaders are exempt and reported separately.
   Proposed shape: two mutable family bindings as vkd3d-proton's `VKD3D_BINDLESS_MUTABLE_TYPE_SPLIT_RAW_TYPED`
   (`state.c` ~8174-8203): images at `heap_slots`, buffers (both texel types, SSBO, UBO) at `heap_slots + RAW_TWIN`;
   4,589,577 per stage (01688/01687/03428 go), set 0 89 MiB, 3 write positions instead of 9, nulls per family.
-  Open before a game run: structured reads of a non-R32 texel-form descriptor. **Design decision open (the
-  maintainer's: two families, one array, raw records or raw addresses), before any code.**
+  Open before a game run: structured reads of a non-R32 texel-form descriptor.
+  **Decided (maintainer, 2026-12-01): two mutable families now (PR #68's shape); `VK_EXT_descriptor_heap` later,
+  with the new shader translator, as an optional path with the two families kept as the fallback (AGENTS.md
+  "optional device feature" rule).** One strict array (a cross-family read faults the GPU) and raw records or
+  addresses (a lowering change in every shader) are not taken now. RADV 26.3 offers `VK_EXT_descriptor_heap` unless
+  `RADV_DEBUG=noheap`.
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
@@ -955,22 +979,56 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### Linear textures no longer in place (Regression, since #30)
-- **Goal:** linear textures are bound over their title memory again (no fill, no copy) wherever the console's
-  layout matches, with a valid bind.
-- **Known (issue #121, Seen on: cab86d1, RX 9070 XT, house walk 180 s):** `linear texture in place: DMA-BUF image
-  unsupported (usual path)` 15,381 in one window; issue #103 (d1d6f39, RX 6650 XT): `tiling: linear 23348 (in place
-  0)`. Before #30 (2026-12-01, `imgmake.rs`: the DMA-BUF handle type is required for the bind to be valid,
-  VUID-vkBindImageMemory-memory-02728) most were in place (11-26 tex-r3: 14,795 of 16,459), with an invalid bind;
-  #30 reported 27 fallbacks in the house scene. So since #30 every linear texture is filled and copied. Lead to
-  check first (not verified): RADV may offer DMA-BUF images only with `VK_EXT_image_drm_format_modifier` tiling
-  (`DRM_FORMAT_MODIFIER_EXT`, modifier `DRM_FORMAT_MOD_LINEAR`), not `TILING_LINEAR`; also check whether
-  `MUTABLE_FORMAT` or the usage set is what fails the query. The note's "(usual path)" says the fallback is
-  expected; it is not.
-- **Start:** `greenfield/vkback/src/imgmake.rs` (the `get_physical_device_image_format_properties2` query),
-  `umem::memory_of`; `docs/learnings/vkback-live-textures-pipelines.md` ("Linear textures in place"). Evidence: the
-  `tiling: linear N (in place M)` counts, the validation run (02728 stays gone), and the texture-refresh GPU ms
-  (`op: texture refresh`, gpuprof) before and after.
+### Reads of pages while their remap is under way
+- **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
+  queues' work stay allowed (the console does not order them against it either).
+- **Known (Seen on: b129dd461, house validation runs):** `vkback/src/maporder.rs` `check` counts every title address
+  vkback resolves (fills, buffer views, copies, labels, indirect arguments) that lies in a page of a remap released
+  to the remapper and not yet done: "reads while a remap was under way" (vvl-pr127: 972; a second main run: 2,379; the
+  in-place fix runs: 4,129 and 3,936; boat start A/B/B/A: main 5,284 and 9,164, fix 5,455 and 5,151: the count swings
+  with the run, not with the fix). Its own comment: legal for other queues' work, a race for the remap's own
+  queue's slot reads (they come at its Execute, before the held parts run). The counter does not tell the two apart,
+  so how many are races is not known.
+- **Start:** split the count by queue (the remap's own vs others), then make the own-queue slot reads wait for the
+  remap or come after it. `greenfield/vkback/src/maporder.rs` (`check`, `release_and_wait`), `live.rs`
+  (`remap_reached`, `held`); `docs/learnings/map-order.md`.
+
+### Shadows flicker on a character in the boat start cutscene
+- **Goal:** the shadows on characters in cutscenes are stable from frame to frame, as on the console.
+- **Known (Seen on: 63a18bf, RX 9070 XT, boat start, the cutscene before the deck):** the shadows on a character's
+  face flicker in the cutscene. Not a regression: a build bisect (2026-12-01) found the flicker already in the first
+  build that draws this shadow at all, #19 (2673964, "a targetless draw renders over the device's largest
+  framebuffer"); builds before #19 draw no shadow there. So the shadow pass has rendered this shadow wrong since it
+  first became visible. Suspects follow from #19: what the targetless draw writes and over which area (the
+  device's largest framebuffer vs the console's own extent for that pass), and what reads its result.
+- **Start:** one RenderDoc capture of a frame with the wrong shadow (`docs/tools.md` "RenderDoc frame capture"):
+  the targetless draws of the shadow pass, their viewport/scissor and render area, and the consecutive frames'
+  results compared.
+
+### In-place linear textures: contents check
+- **Goal:** proof per texture that a linear texture bound in place shows the title's bytes, not only that the
+  pictures match main.
+- **Known (Seen on: main after #121's fix, RX 9070 XT):** the in-place image is created UNDEFINED (external handle
+  type, VUID-VkImageCreateInfo-pNext-01443) and acquired from `VK_QUEUE_FAMILY_EXTERNAL` in GENERAL. No spec text
+  promises that keeps bytes written outside the image; it holds on RADV because linear images have no metadata.
+  The picture gates (prison, boat) pass, which is indirect. A texcheck in-place pass (copy each shown in-place
+  image out, compare with the title rows; branch greenfield/linear-inplace, commit ad1816834, not merged) stopped
+  the renderer when triggered in a house validation run (vk.log ends at the trigger, the title runs on), so it gave
+  no answer.
+- **Start:** `greenfield/vkback/src/texcheck.rs`, `imgmake.rs` (`make_linear_in_place`); find why the pass
+  stops the renderer (a wait on its own submission?), then run it in the house and boat scenes.
+
+### Linear textures not bound in place: count the reasons
+- **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one
+  whose reason is ours rather than the device's.
+- **Known (Seen on: main after #121's fix, RX 9070 XT, house validation run):** "tiling: linear" 20,995, in place
+  12,556; the other ~8,400 take a copy. `imgmake.rs` `make_linear_in_place` returns early, without counting why, for:
+  not 2D; render target, depth or MSAA; more than one mip or layer; depth or BC formats; source not title memory;
+  title bytes shorter than pitch x height; no umem memory at the address; format features or the external-image
+  query refusing. Some are Vulkan's limits on linear images (BC, often mips and layers on a given driver), some are
+  ours. Every copy costs arena memory and a texture refresh when the title rewrites it.
+- **Start:** one counter per early return in `make_linear_in_place`, shown with "tiling: linear" (`fill.rs`
+  `count_tiling`); one house and one boat run; then a task per reason worth lifting.
 
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.

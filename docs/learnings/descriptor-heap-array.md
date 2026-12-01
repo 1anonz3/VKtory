@@ -11,8 +11,12 @@ slot payload layout is the driver's own, so it is re-probed after a Mesa bump
 device and one test pipeline. The direction decision itself is open (docs/TASKS.md
 "Descriptor heap as one array", issue #57, the maintainer holds it).
 
-- `VK_EXT_mutable_descriptor_type` and the `mutableDescriptorType` feature are offered;
-  `VK_EXT_descriptor_heap` is **not**. The route is mutable.
+- `VK_EXT_mutable_descriptor_type` and the `mutableDescriptorType` feature are offered, and so is
+  `VK_EXT_descriptor_heap` (features `descriptorHeap`, `descriptorHeapCaptureReplay`): RADV 26.3
+  advertises it unless `RADV_DEBUG=noheap` is set (`radv_physical_device.c`:
+  `.EXT_descriptor_heap = !(RADV_DEBUG(instance, NO_HEAP))`). vk-mutprobe and vulkaninfo on the
+  reference system both report it (2026-12-01); a first probe run that printed `false` had it hidden
+  some other way. Both routes are open.
 - Per-type descriptor sizes (GFX12): sampled/storage image 32 B, uniform/storage texel
   16 B, uniform buffer 16 B, storage buffer 16 B; descriptor buffer offset alignment 4.
 - Today's seven typed bindings (layout::make): 235 MiB of set-0 layout and 12,910,592

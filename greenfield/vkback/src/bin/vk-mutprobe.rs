@@ -3,7 +3,8 @@
 //! On the first discrete GPU it answers what a one-`VK_DESCRIPTOR_TYPE_MUTABLE_EXT`-binding set 0
 //! needs (`VK_EXT_mutable_descriptor_type`; the VALVE alias is the same mechanism), and it records
 //! the reference system's answers in its output (2026-12-01, RX 9070 XT / RADV GFX1201):
-//! 1. The extension and feature are offered; `VK_EXT_descriptor_heap` is not.
+//! 1. The extension and feature are offered; so is `VK_EXT_descriptor_heap` (RADV 26.3 hides it only
+//!    with `RADV_DEBUG=noheap`).
 //! 2. Sizes: per-type descriptor sizes (sampled/storage image 32, texel/ubo/ssbo 16, offset
 //!    alignment 4); today's seven typed bindings (layout::make, 235 MiB of set 0 and
 //!    12,910,592 per-stage descriptors) against one mutable binding with the six allowed types:
