@@ -471,6 +471,20 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/vkback/src/layout.rs`, `desc_counts` (`lib.rs`), `descjob.rs`; vkd3d-proton's
   mutable-descriptor setup (`device.c`, `resource.c`).
 
+### A present runs what every queue holds
+- **Goal:** a present runs only its own queue's held work and what that depends on; other queues keep their waits
+  and page-mapping copies across the present, as on the console (a present does not flush other queues or break
+  their waits).
+- **Known (Seen on: 7725a6bde):** `Call::Present` calls `release(true)` (vkback `live.rs`, mirrored from victory-gpu
+  `queue::release_held(forces())`, "a wait is not kept across frames", a PC shortcut): every held part runs whether
+  its value wait is met ("a wait for a memory value was not met at a present: queue {q} runs on"), every held fence
+  `Wait` is passed whatever the fence's value, and the renderer blocks on every released remap (`maporder::wait_done`,
+  "renderer blocked on one at a present"). Unmet value waits passed at presents: 0 in every run checked (stats line
+  "waits passed unmet at a present"); fence waits passed unmet were not counted. Fork hint: trustno1 5bcfa84c6 ("keep
+  another queue's wait across one present").
+- **Start:** `greenfield/vkback/src/live.rs` (`release`, `remap_front`), `maporder.rs`; agent presentwait
+  (`<scratch>/presentwait/`).
+
 ### Descriptors read at record time
 - **Goal:** answer whether snapshotting descriptor words when a list is recorded differs from the console, whose
   GPU reads them from memory at execution.
