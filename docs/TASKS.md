@@ -382,7 +382,12 @@ to translate or compile new shaders are exempt and reported separately.
   B_UBO=6`), and differently typed variables on one binding are not allowed in SPIR-V. So the port needs either
   (1) one bindless variable of raw 32-byte records with the shader reading the type (a lowering change in our
   dxil-probe / dxil-spirv path), or (2) a raw-device-address descriptor scheme without those variables, or
-  `VK_EXT_descriptor_heap`. **Design decision open (the maintainer's), before any code.**
+  `VK_EXT_descriptor_heap`. But vkd3d-proton (`libs/vkd3d/state.c` ~8168-8195) puts SRV, UAV, buffer, image and
+  usually CBV views into **one** `VK_DESCRIPTOR_TYPE_MUTABLE_EXT` binding with shaders from the same dxil-spirv:
+  differently typed variables on one set/binding are valid descriptor aliasing in Vulkan when each statically used
+  one matches the binding's (mutable) type list. If that holds here, the port needs only the remapper's binding
+  constants pointed at the one binding, not a lowering change; proof first: one shader with two aliased types under
+  validation. **Design decision open (the maintainer's), before any code.**
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
