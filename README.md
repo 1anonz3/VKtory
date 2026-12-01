@@ -180,7 +180,9 @@ What keeps a fork mergeable:
 1. Read [docs/AGENTS.md](docs/AGENTS.md). It holds the codebase rules (for people and coding agents
    alike), each with the incident behind it, and the learnings index in
    [docs/learnings/](docs/learnings/README.md).
-2. **One topic per pull request.** Two unrelated fixes are two pull requests.
+2. **One topic per pull request.** Two unrelated fixes are two pull requests. Don't edit
+   `docs/TASKS.md`: name the item your change fixes, and the maintainers update the list. The pull
+   request template has the short checklist of the rules reviews most often had to fix.
 3. **Performance claims need measurements:** the standard scene, before and after, interleaved runs
    (A B B A), frame-time statistics from the latency trace (`VKB_LAT`, read with
    `greenfield/tools/frec/frames.py`), and the machine you measured on. Changes that touch what is
