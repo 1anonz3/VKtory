@@ -463,6 +463,10 @@ to translate or compile new shaders are exempt and reported separately.
   `NtTerminateProcess` and none of our exit lines, and the parent `start.exe` reports exit code 1 after the child is
   gone: the process may end on the Unix side, not through the title's entry point. No amdgpu ring timeout.
   `VICTORY_STACKS` (suspends threads) adds a nested exception in Wine's SIGUSR1 handler: an artifact, not the cause.
+  Rechecked on: b53e3b5 (main; issue #16 comment): a scripted camera walk from the house save ended with exit 1
+  ~16 s after the world, 0.75 s after a turn, during a burst of first-bind pipelines and shader translations for
+  newly visible geometry (the last present was the frame before the burst); nothing in the validation log, the loud
+  summary or dmesg. Each new view direction brings such a burst, so it is a repro, not one key.
 - **Start:** `apps/victory/src/run.rs`, `crates/victory-loader/src/windows.rs` (`spawn_main`),
   `crates/victory-hle/src/modules/kernel.rs`.
 
