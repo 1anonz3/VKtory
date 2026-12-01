@@ -681,12 +681,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** `greenfield/frame/src/tiling.rs` duplicates `crates/victory-formats/src/texture.rs` and has already
   drifted (three formats exist only in victory-formats, so the HLE can describe a layout vkback cannot fill). Six
   format tables in total; one computes the wrong bytes per pixel for four formats. Low risk, ~1 day.
-  `greenfield/frame/src/vkformat.rs` is a second DXGI-to-Vulkan table that contradicts `fmt.rs` (D24S8 as real D24,
-  typeless as float where `fmt.rs` picks integer); its `typeless` and `depth` fields are never read, and vkback
-  reaches it only for six formats (67, 88, 90, 92, 93, 115) through `fmt::dxgi`'s `_` arm. First step: explicit
-  arms for those six in `fmt::dxgi`, `_` returns None, delete `vkformat.rs` and `TextureInfo.vk`
-  (`frame-textures` prints the DXGI number).
-- **Start:** the two files above, `greenfield/frame/src/vkformat.rs`, `greenfield/vkback/src/fmt.rs`.
+  The DXGI-to-Vulkan table is one since PR #77 (`fmt::dxgi`; frame's `vkformat.rs` is gone), and a test holds its
+  bytes per texel to the layout table, except the depth-stencil formats (combined Vulkan texel vs the console's
+  depth plane).
+- **Start:** the two files above, `greenfield/vkback/src/fmt.rs`.
 
 ### The renderer outside `diagnostics`
 - **Goal:** the vkback recorder and transport build unconditionally; the `diagnostics` feature keeps only real
