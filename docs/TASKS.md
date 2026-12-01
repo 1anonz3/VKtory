@@ -866,8 +866,15 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   4K output, warm store, standing in the open world: 2 of 3 long runs fault, SQC data read with `PERMISSION_FAULTS 3`
   in RADV's own VA range (`0x80001e96a000`, `0x80001e800000`; kernel: thread `vkback-submit`), then device loss.
   Series X faulted ~6 min after world entry, **Series S ~30 s after** (the fastest repro so far). Not a title-window
-  address; loud summary shows only owned kinds. Next: one run with `UMEM_BINDLOG=1` there decodes the page to its
-  object (the reporter offered). Seen on: 445a596 (first on d084757).
+  address; loud summary shows only owned kinds. Seen on: 445a596 (first on d084757).
+  **Decoded (issue #75, bind log, Rechecked on: 7a713d2; 16 GB card):** Series S faults 3 of 3 runs at the same page
+  `0x80001e800000` after ~750-800 presents. No bind ever covers that page (no unbind either): a stray read into a
+  hole of RADV's 32-bit window, not a freed object. The only large object below is one 235.0 MiB buffer at the
+  window base (`0xffff800000000000`, length `0xeb00000`); the fault is 488 MiB past its start. *Guess, not measured:*
+  235 MiB is our descriptor set 0 with the seven typed bindings (issue #57), so this would be a scalar descriptor
+  load at an index ~16M slots past the heap (`heap_slots` 1,245,184): a garbage or mis-scaled slot index in a
+  translated shader. Next: reproduce on the reference card in Series S (deterministic there?), confirm what the
+  235 MiB buffer is, then find the shader and the index (a descriptor-index bound check in a diagnostics build).
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
