@@ -272,6 +272,17 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/vkback/src/frec.rs`, `greenfield/wine/vkback-unix/src/lib.rs` (ptrace permission for
   dumps); `docs/learnings/boat30.md`.
 
+### umem's lib.rs holds six separable responsibilities
+- **Goal:** each of umem's responsibilities in its own module (AGENTS.md rule 4: split by responsibility and coupling).
+- **Known (rtinplace, 2026-12-01; its branch moves the chunk code to `chunk.rs`, lib.rs then 1,310 lines):** still in
+  `umem/src/lib.rs`: (1) device setup (`Memory::new`, ~220 lines of extension/feature choice, the `has_*` queries);
+  (2) the stale-unbind detector (`unbind_stale`, `retire_stale`, `check_sample`, `expire_stale`), which belongs with
+  `binds.rs` (`UMEM_LAZY_UNBIND`); (3) block suballocation (`alloc_piece`, `free_piece`, `alloc_extents`, `can_grow`,
+  budget); (4) title windows and mapping records (`window`, `insert_mapping`, `carve`, `set_runs_before`,
+  `check_range`, `host_range`, `check_reach`); (5) the lock-free lookups (`gpu_address_of`, `memory_of`, `kinds_in`,
+  `locate*`, `span_of`, `backing_of`, `committed_from`); (6) the warn sink and `slow_read`.
+- **Start:** one commit per responsibility, moves only, tests green after each.
+
 ### Small items
 - File polling for debug triggers runs on the renderer thread at every present (6-8 `stat` calls): move it to the
   screenshot request thread (`greenfield/vkback/src/live/present.rs`).
@@ -329,6 +340,11 @@ to translate or compile new shaders are exempt and reported separately.
   slots retried after a refusal reach 55k: textures are refused, refilled and refused again. Refused textures stay
   empty (black), which fits the faces and rooms. The same mechanism is a suspect for "Black world after long
   sessions" (whose Known already says to force it with a smaller VRAM budget): an 8 GB card may be its fastest repro.
+  **Missing BCPack tables give the same look (issues #103/#106 comments, Seen on: f0929d9 on 5930321, RX 7900 XTX
+  24 GB):** replaying one checkpoint with identical binaries and shader cache, `VICTORY_BCPACK_TABLES` pointing at
+  a missing file made DirectStorage reject BCPack reads, and an early indoor cutscene's face and wall plus the wall
+  around a window showed square-grained corruption; with the tables loaded both rendered cleanly. So on a retest of
+  the 8 GB symptoms, first check that the tables loaded, then the refusal and mapping counters.
   **Second card (issue #106, Seen on: f104060):** RX 7600 XT (RDNA3, 8 GB), Ryzen 5 9600X, 1080p window, Series X:
   the world at 2-3 fps, 280-350 ms a frame recording and submitting lists (reference: ~33 ms) and 340-380 ms on the
   GPU at ~7,000 draws; the same refill counters (`refill put off: none of its memory is mapped` +50,851 a window,
@@ -1033,26 +1049,6 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### The bind log write under its lock stalls every thread for seconds
-- **Goal:** writing the bind log (`UMEM_BINDLOG`) never blocks a thread that logs a bind; a slow disk costs log
-  lines (dropped and counted), never frames.
-- **Known (Seen on: the presentwait measurement build, greenfield/main + counters, RX 9070 XT, boat start 300 s;
-  run <scratch>/presentwait/runs/m-boat, lat.txt):** once, at present ~846, one Execute took 11,380 ms, 11,374 ms of
-  it in "slot_reads at Execute (index slots)". It overlapped remap 715154 on the streaming queue: taken 56 us after
-  its release, done 11.4 s later, at the same moment the renderer went on ("page-mapping copy 715154 ... not done after
-  5 s", given up 1, longest remap 11,395 ms). So the two most likely blocked each other (umem's locks or a bind flush);
-  not seen in the earlier 300 s boat runs (long-main, long-c).
-  **Second occurrence (presentwait b1, d7e770388, boat 300 s, world 142 s):** one Execute took 2,291 ms (renderer CPU
-  29.7 ms of it: blocked, not busy), the descriptor helper ("aside") 2,299 ms at the same time, no remap in flight.
-  **Cause, from the stats line of both runs:** "lock waits of the renderer: umem/src/bindlog.rs:46" 11,340.7 ms
-  (m-boat) and 2,290.2 ms (b1), with "bind flush: bind log write 2299.3 ms" and a system IO stall (PSI IO 1,133 ms in
-  b1's window; m-boat's window had heavy swapping, IO 2,136 s system-wide). `bindlog::line` writes the 64 KiB buffer
-  to `binds.txt` under the log's lock, so a slow disk write blocks every thread that logs a bind: the renderer, the
-  descriptor helper and the remapper's bind flush. Rule 31 (no run IO on a hot thread); the class is queue row 0t
-  (async-writes). Not remaps waiting on slot reads: the remap in m-boat waited on the same lock.
-- **Start:** `greenfield/umem/src/bindlog.rs` `line`/flush: hand the buffer to a writer thread, drop and count on
-  overflow (rule 31); `UMEM_BINDLOG` is set in every verify run (`<scratch>/verify/inner.sh`).
-
 ### Reads of pages while their remap is under way
 - **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
   queues' work stay allowed (the console does not order them against it either).
@@ -1073,11 +1069,30 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   face flicker in the cutscene. Not a regression: a build bisect (2026-12-01) found the flicker already in the first
   build that draws this shadow at all, #19 (2673964, "a targetless draw renders over the device's largest
   framebuffer"); builds before #19 draw no shadow there. So the shadow pass has rendered this shadow wrong since it
-  first became visible. Suspects follow from #19: what the targetless draw writes and over which area (the
+  first became visible. **Also in free roam (issue #135, Seen on: 5b32ce3 and 69ea30b, contributor builds on 31c20c7 /
+  7c7bba5 with local changes outside the shadow pass, RX 9070 XT):** a large static shadow on a floor at night
+  drops out or darkens in 5-7 of 40 consecutive frames, always at the same spot, also while standing still: the
+  same symptom without camera or character motion. Suspects follow from #19: what the targetless draw writes and over which area (the
   device's largest framebuffer vs the console's own extent for that pass), and what reads its result.
-- **Start:** one RenderDoc capture of a frame with the wrong shadow (`docs/tools.md` "RenderDoc frame capture"):
-  the targetless draws of the shadow pass, their viewport/scissor and render area, and the consecutive frames'
-  results compared.
+- **Measured (flickercap 2026-12-01, VKB_TLCAP on greenfield/flickercap, base 0abee3ec1; the tool is not merged yet):** the
+  target-less draws are an 80x45 tile binning pass (conservative rasterisation, atomic Or/Min/Max and a constant
+  store) and a 640x360 atomic-Or pass. Every read of their images comes after title barriers naming them (no missing
+  barrier); their writes are order-independent; ForcedSampleCount 0, conservative raster made, the area does not
+  clip. Tile masks between frames change little in a still shot (a one-frame flip next to a face). Nothing wrong
+  is shown in the pass itself, and the 640x360 pass's image is not identified yet.
+- **Start:** a maintainer F9 mark with `VKB_TLCAP=1` at the moment the face shadow flickers (the VKB_TLCAP tool on branch greenfield/flickercap, "Target-less
+  draws over 3 frames"), then the tiles over the face across the 3 frames, and the pass's inputs (per-tile depth range,
+  volume list) and readers.
+
+### Image stores are float-typed whatever the view's format
+- **Goal:** a console image store reaches the image as the console writes it, in a shader image type that matches the
+  view's numeric type (Vulkan: the view format's numeric type must match the image's sampled type).
+- **Known (Seen on: 0abee3ec1, flickercap 2026-12-01):** victory-shader `emit/lower.rs` (image store lowering, "stores are
+  taken to write all four channels of a float format") emits `textureStore.f32` for every image store except the
+  one-channel counter case, so dxil-spirv makes a float storage image. Pixel shader 5ad3a82b1c3cc63a30f2451375447485
+  (boat cutscene tile binning) stores the constant 1 (bits 0x1, float 2^-149) that way to an R8_UINT view. RADV
+  writes the bits (the tile flags read 1), but the type mismatch is undefined. Needs: the store's type from the view
+  (or a typeless/raw store), and a validation run to see whether the layers report it.
 
 ### In-place linear textures: contents check
 - **Goal:** proof per texture that a linear texture bound in place shows the title's bytes, not only that the
@@ -1129,22 +1144,29 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   rest of the cutscene (not a one-frame drop), so something that is missing stays missing: a draw never made or
   always skipped, geometry or a resource that never arrives. The maintainer has seen it before now and then, so it
   is intermittent between runs. Draws dropped while their pipeline is made: 0 in that run. Not yet rechecked on
-  main (rule 37).
+  main (rule 37). **Also seen by a contributor (issues #122/#123, Seen on: f0929d9, a local build on 5930321, RX 7900
+  XTX, Series X, BCPack tables loaded):** after ~30 min of outdoor play a character's upper-body outfit was invisible
+  (background through it; head, trousers, bag and strap rendered) at two F9 marks 4.4 s apart, from different angles.
+  Around the marks: `show_new_later` rising, no new retry nulls, no new no-address/no-content creations, "partly
+  unmapped" textures rising. Not tied to a draw or image yet.
 - **Start:** the F9 mark's stats window in b2's vk.log (draws skipped and why, null slots that stay null, texture
   or buffer refusals, streaming counters around world ~160 s); which draws make that character's clothing (a mark
   with a draw list, or the flickercap tool's draw logging) and whether they are issued at all.
 
-### Linear textures not bound in place: count the reasons
-- **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one
-  whose reason is ours rather than the device's.
-- **Known (Seen on: main after #121's fix, RX 9070 XT, house validation run):** "tiling: linear" 20,995, in place
-  12,556; the other ~8,400 take a copy. `imgmake.rs` `make_linear_in_place` returns early, without counting why, for:
-  not 2D; render target, depth or MSAA; more than one mip or layer; depth or BC formats; source not title memory;
-  title bytes shorter than pitch x height; no umem memory at the address; format features or the external-image
-  query refusing. Some are Vulkan's limits on linear images (BC, often mips and layers on a given driver), some are
-  ours. Every copy costs arena memory and a texture refresh when the title rewrites it.
-- **Start:** one counter per early return in `make_linear_in_place`, shown with "tiling: linear" (`fill.rs`
-  `count_tiling`); one house and one boat run; then a task per reason worth lifting.
+### Linear textures with mipmaps are not bound in place
+- **Goal:** a console-linear texture with mipmaps is bound in place over its title memory like a single-level one,
+  where Vulkan and the console layout allow it.
+- **Known (Seen on: PR #129's counters, RX 9070 XT, boat start 125 s; stats line "not in place:"):** of the attempts
+  that took a copy, mips 44,489, not 2D 5,887, depth or BC format 2,134, render target 782, array 607, info
+  tiling/mips/layers 517, source not title memory 20, no umem memory 12; the device side (format features, external
+  query, layout or memory fit) 0. House: the same order (mips 34,522). So the largest reason is ours:
+  `make_linear_in_place` takes single-level textures only. **PR #137's probe (house and boat, 6 distinct mip
+  chains):** a Vulkan linear image with a mip chain does not lay its levels out as the console does (0 of 6 match);
+  e.g. 128x72 R32_SFLOAT with 7 levels: levels 0 and 1 agree, level 2 has pitch 128 on RADV against the console's
+  256 (the console pads every row to 256 bytes). So one linear image cannot take the console's chain as is.
+- **Start:** `imgmake.rs` `make_linear_in_place`; how the console lays out the levels of a linear texture
+  (`frame::texture` `tiling`), whether one linear image per level (views per level) or a level-0-only image with the
+  other levels copied fits the shaders' sampling (one image per level needs a view per level in the descriptor).
 
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
