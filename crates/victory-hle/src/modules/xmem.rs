@@ -207,10 +207,6 @@ pub extern "system" fn XMemVirtualAlloc(
     if !at.is_null() && !placeholder && constrained && kind & MEM_COMMIT != 0 {
         super::umem::commit_range(asked, protect, false, at as usize, size);
     }
-    if whole && !at.is_null() {
-        committed_whole().insert(at as usize, size);
-    }
-    at.is_null();
     if !at.is_null() && !placeholder {
         victory_gpu::title_memory_allocated(at as usize, size);
     } else if !at.is_null() {
