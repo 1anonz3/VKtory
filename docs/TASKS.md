@@ -494,13 +494,21 @@ to translate or compile new shaders are exempt and reported separately.
   `greenfield/vkback/src/lib.rs` `copy_resource`.
 
 ### Newly made images show empty for a frame
-- **Goal:** an image the title creates is visible to the next draw that uses it, as on the console.
+- **Goal:** an image or buffer the title creates is visible to the next draw that uses it, as on the console: no
+  slot left null for frames and written again later.
 - **Known:** the stats line counts "slot of an image made while batches sent before it ran: null until they ran
   (victory-gpu show_new_later)": a new image's slot stays null until earlier GPU work has run, about 2,600 times
   in 3 s while playing. In play on 2026-12-01, objects popped in or went black for what felt like one frame and
   were fine again; this is the candidate, not proven (the F9 mark came seconds later). First: F9 or a capture at
   the moment it happens, then match the null slots to the objects.
-- **Start:** `crates/victory-gpu` (`show_new_later`), `greenfield/vkback/src/slotwrite.rs`.
+  **The other slots left null and retried (issue #122, Seen on: cab86d1, house walk):** "slot left null for a cause
+  that can pass (written again later)" 1,634 and "slot written at a retry (what it lacked is there now)" 113 in one
+  window. Their causes (`slotwrite::Exit::Retry`): a buffer view of a buffer whose creation vkback has not seen
+  yet, a placed image or sampler whose creation failed, a texture copy let go because its source went
+  (`lazy_source_gone`). Each reads null where the console reads the resource. Count them by cause first (the note
+  does not say which), then fix the cause (event order, the failed creation, the let-go copy) instead of the retry.
+- **Start:** `crates/victory-gpu` (`show_new_later`), `greenfield/vkback/src/slotwrite.rs` (`Exit::Retry`, `slot_exit`),
+  `greenfield/vkback/src/arena.rs` (`hold_new`, `take_retry_slots`).
 
 ### Loud-fail counters
 - **Goal:** every clamp, default, zero or skip of title data is either quoted console behaviour or a counted error.
