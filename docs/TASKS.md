@@ -311,8 +311,6 @@ to translate or compile new shaders are exempt and reported separately.
     (`VkGraphicsPipelineCreateInfo-layout-01688`, `VkComputePipelineCreateInfo-layout-01687`,
     `VkRayTracingPipelineCreateInfoKHR-layout-03428`); owner "Descriptor heap as one array, not seven typed ones".
   - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
-  - Shared images: a DMA-BUF image bound to memory exported with another handle type
-    (`vkBindImageMemory-memory-02728`, `VkExportMemoryAllocateInfo-handleTypes-09860`).
   - Sparse binds: umem binds DMA-BUF-exported chunks into the sparse window buffers, which are created without
     `VkExternalMemoryBufferCreateInfo` (`VkSparseMemoryBind-memory-02730`, issue #42; the cause is in the code on
     73ee0ab). Seen on: bb34500 (contributor build).
