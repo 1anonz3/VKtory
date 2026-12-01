@@ -1080,6 +1080,18 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** count both in the stats line; a write-here/read-there probe on those pairs (does the title read across
   them?). Fixed for good by "Render targets bound in place over their title memory".
 
+### A character's clothing does not render in a cutscene
+- **Goal:** every part of a character renders, as on the console.
+- **Known (Seen on: the presentwait branch d7e770388 (greenfield/main + the present change), RX 9070 XT, boat start,
+  the cutscene on the boat, ~160 s after the renderer started; F9 marks 1 and 2, <scratch>/presentwait/runs/b2, kept
+  local):** one character shows head, arms and legs, but his clothing (shirt and shorts) is missing: the background
+  shows where the body should be. The other character in the same frame renders fully. The maintainer has seen it
+  before now and then ("elusive"), so it is intermittent. Draws dropped while their pipeline is made: 0 in that run,
+  so not a pipeline being made. Not yet rechecked on main (rule 37).
+- **Start:** the F9 mark's stats window in b2's vk.log (null slots, `show_new_later`, texture refusals, streaming
+  counters around world ~160 s); which draws make that character's clothing (a mark with a draw list, or the
+  flickercap tool's draw logging); TASKS "Newly made images show empty for a frame" is a candidate.
+
 ### Linear textures not bound in place: count the reasons
 - **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one
   whose reason is ours rather than the device's.
