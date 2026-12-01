@@ -960,8 +960,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   queues' work stay allowed (the console does not order them against it either).
 - **Known (Seen on: b129dd461, house validation runs):** `vkback/src/maporder.rs` `check` counts every title address
   vkback resolves (fills, buffer views, copies, labels, indirect arguments) that lies in a page of a remap released
-  to the remapper and not yet done: "reads while a remap was under way" (vvl-pr127: 972; the linear-inplace fix
-  run: 4,129; runs before PR 30: ~800). Its own comment: legal for other queues' work, a race for the remap's own
+  to the remapper and not yet done: "reads while a remap was under way" (vvl-pr127: 972; a second main run: 2,379; the
+  in-place fix runs: 4,129 and 3,936; boat start A/B/B/A: main 5,284 and 9,164, fix 5,455 and 5,151: the count swings
+  with the run, not with the fix). Its own comment: legal for other queues' work, a race for the remap's own
   queue's slot reads (they come at its Execute, before the held parts run). The counter does not tell the two apart,
   so how many are races is not known.
 - **Start:** split the count by queue (the remap's own vs others), then make the own-queue slot reads wait for the
@@ -979,22 +980,18 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** one RenderDoc capture of a frame with the wrong shadow first (`docs/tools.md` "RenderDoc frame
   capture"), then the builds of each merge kept on the maintainer's machine for a bisect.
 
-### Linear textures no longer in place (Regression, since #30)
-- **Goal:** linear textures are bound over their title memory again (no fill, no copy) wherever the console's
-  layout matches, with a valid bind.
-- **Known (issue #121, Seen on: cab86d1, RX 9070 XT, house walk 180 s):** `linear texture in place: DMA-BUF image
-  unsupported (usual path)` 15,381 in one window; issue #103 (d1d6f39, RX 6650 XT): `tiling: linear 23348 (in place
-  0)`. Before #30 (2026-12-01, `imgmake.rs`: the DMA-BUF handle type is required for the bind to be valid,
-  VUID-vkBindImageMemory-memory-02728) most were in place (11-26 tex-r3: 14,795 of 16,459), with an invalid bind;
-  #30 reported 27 fallbacks in the house scene. So since #30 every linear texture is filled and copied. Lead to
-  check first (not verified): RADV may offer DMA-BUF images only with `VK_EXT_image_drm_format_modifier` tiling
-  (`DRM_FORMAT_MODIFIER_EXT`, modifier `DRM_FORMAT_MOD_LINEAR`), not `TILING_LINEAR`; also check whether
-  `MUTABLE_FORMAT` or the usage set is what fails the query. The note's "(usual path)" says the fallback is
-  expected; it is not.
-- **Start:** `greenfield/vkback/src/imgmake.rs` (the `get_physical_device_image_format_properties2` query),
-  `umem::memory_of`; `docs/learnings/vkback-live-textures-pipelines.md` ("Linear textures in place"). Evidence: the
-  `tiling: linear N (in place M)` counts, the validation run (02728 stays gone), and the texture-refresh GPU ms
-  (`op: texture refresh`, gpuprof) before and after.
+### In-place linear textures: contents check
+- **Goal:** proof per texture that a linear texture bound in place shows the title's bytes, not only that the
+  pictures match main.
+- **Known (Seen on: main after #121's fix, RX 9070 XT):** the in-place image is created UNDEFINED (external handle
+  type, VUID-VkImageCreateInfo-pNext-01443) and acquired from `VK_QUEUE_FAMILY_EXTERNAL` in GENERAL. No spec text
+  promises that keeps bytes written outside the image; it holds on RADV because linear images have no metadata.
+  The picture gates (prison, boat) pass, which is indirect. A texcheck in-place pass (copy each shown in-place
+  image out, compare with the title rows; branch greenfield/linear-inplace, commit ad1816834, not merged) stopped
+  the renderer when triggered in a house validation run (vk.log ends at the trigger, the title runs on), so it gave
+  no answer.
+- **Start:** `greenfield/vkback/src/texcheck.rs`, `imgmake.rs` (`make_linear_in_place`); find why the pass
+  stops the renderer (a wait on its own submission?), then run it in the house and boat scenes.
 
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.

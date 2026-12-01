@@ -223,8 +223,13 @@ impl VulkanBackend {
         // Of the arena's images: GPU-written ones (render target, depth, UAV: desc flags & 7), count and bytes; the
         // rest are copies of title textures (prison30 VRAM breakdown, 2026-11-29).
         let (mut ar_t, mut ar_t_b) = (0u64, 0u64);
+        // Linear textures bound in place over title memory (imgmake.rs) have no memory of their own: a null `mem`.
+        let (mut inp, mut inp_b) = (0u64, 0u64);
         for i in self.images.values() {
-            if self.arena_of.contains_key(&i.image) {
+            if i.mem == vk::DeviceMemory::null() && !self.arena_of.contains_key(&i.image) {
+                inp += 1;
+                inp_b += approx(i);
+            } else if self.arena_of.contains_key(&i.image) {
                 ar += 1;
                 ar_b += approx(i);
                 if i.desc.flags & 7 != 0 {
@@ -261,7 +266,7 @@ impl VulkanBackend {
             let parts: Vec<String> = by.iter().map(|(b, [w, r])| format!("{:#x}: written {} sampled {}", b << 28, w >> 20, r >> 20)).collect();
             format!("{report}; placed textures by address (MB): {}", parts.join(", "))
         };
-        format!("images own memory {own} (~{} MB), in the arena {ar} (~{} MB; GPU-written {ar_t} ~{} MB, texture copies {} ~{} MB); retired, not freed yet {retired} (~{} MB); kept for the slots showing them {} (~{} MB); depth twins {}; temporary buffers ~{} MB; arena blocks {blocks} ({} MB free, {} MB of it in GTT blocks, {empty} empty, largest free range {} MB){heaps}; CPU uploads {} ({} MB); copies of views not on 4 bytes: {} held ({} KB), {} made, {} written back{report}", own_b >> 20, ar_b >> 20, ar_t_b >> 20, ar - ar_t, (ar_b - ar_t_b) >> 20, retired_b >> 20, self.kept_shown.len(), kept_b >> 20, self.twins.len(), temps >> 20, free >> 20, gtt_free >> 20, largest >> 20, self.cpu_uploads.0, self.cpu_uploads.1 >> 20, self.exact.usage().0, self.exact.usage().1 >> 10, self.exact_copies, self.exact_backs)
+        format!("images own memory {own} (~{} MB), bound in place over title memory {inp} (~{} MB), in the arena {ar} (~{} MB; GPU-written {ar_t} ~{} MB, texture copies {} ~{} MB); retired, not freed yet {retired} (~{} MB); kept for the slots showing them {} (~{} MB); depth twins {}; temporary buffers ~{} MB; arena blocks {blocks} ({} MB free, {} MB of it in GTT blocks, {empty} empty, largest free range {} MB){heaps}; CPU uploads {} ({} MB); copies of views not on 4 bytes: {} held ({} KB), {} made, {} written back{report}", own_b >> 20, inp_b >> 20, ar_b >> 20, ar_t_b >> 20, ar - ar_t, (ar_b - ar_t_b) >> 20, retired_b >> 20, self.kept_shown.len(), kept_b >> 20, self.twins.len(), temps >> 20, free >> 20, gtt_free >> 20, largest >> 20, self.cpu_uploads.0, self.cpu_uploads.1 >> 20, self.exact.usage().0, self.exact.usage().1 >> 10, self.exact_copies, self.exact_backs)
     }
 
     /// Gives the command pool's free list back once a second (`retire`).

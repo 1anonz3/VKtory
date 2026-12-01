@@ -1,7 +1,7 @@
 //! umem: title memory that IS GPU memory.
 //!
 //! Every piece of title memory is an amdgpu buffer object allocated through
-//! Vulkan as exportable memory (dma-buf), mapped at the title's fixed CPU
+//! Vulkan as exportable memory (an opaque fd that is a dma-buf, `EXPORT`), mapped at the title's fixed CPU
 //! address with `mmap(MAP_FIXED | MAP_SHARED)` of the dma-buf fd, and visible
 //! to the GPU as a `VkBuffer` with a device address. See README.md.
 
@@ -87,6 +87,24 @@ impl From<vk::Result> for Error {
     fn from(r: vk::Result) -> Self { Error::Vulkan(r) }
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The handle type umem's chunks are exported with, and so the one every buffer and image bound to
+/// them declares (VUID-vkBindImageMemory-memory-02728, VkSparseMemoryBind-memory-02730).
+///
+/// OPAQUE_FD, not DMA_BUF: the spec makes every export bit of a memory valid for each image bound to
+/// it (VUID-VkExportMemoryAllocateInfo-handleTypes-09860), and RADV offers DMA_BUF images only with
+/// DRM-format-modifier tiling, which it then requires a dedicated allocation for (radv_formats.c,
+/// radv_device.c, Mesa 26.3): no image could be bound over a chunk, so linear textures could not be
+/// in place (vkback `make_linear_in_place`). RADV's opaque fd is the same amdgpu dma-buf (it is mmapped
+/// over the title's addresses, `map_fd`); [`dma_buf_fd`] checks that for every chunk.
+pub const EXPORT: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
+
+/// Whether `fd` is a Linux dma-buf (`/dmabuf:` since Linux 5.3, `anon_inode:dmabuf` before), which
+/// is what umem mmaps over the title's addresses.
+fn dma_buf_fd(fd: i32) -> bool {
+    std::fs::read_link(format!("/proc/self/fd/{fd}"))
+        .is_ok_and(|l| { let l = l.to_string_lossy(); l.starts_with("/dmabuf:") || l == "anon_inode:dmabuf" })
+}
 
 /// The create flags and usage of a title window's sparse buffer (`Memory::window`, checked at setup).
 fn window_kind() -> (vk::BufferCreateFlags, vk::BufferUsageFlags) {
@@ -525,24 +543,24 @@ impl Memory {
             };
             let avail = instance.enumerate_device_extension_properties(pdev)?;
             let has = |n: &std::ffi::CStr| avail.iter().any(|e| e.extension_name_as_c_str().map(|x| x == n).unwrap_or(false));
-            for need in [ash::khr::external_memory_fd::NAME, ash::ext::external_memory_dma_buf::NAME] {
+            for need in [ash::khr::external_memory_fd::NAME] {
                 if !has(need) { return Err(Error::Setup(format!("missing device extension {need:?}"))); }
             }
             // The title windows are sparse buffers that bind exported chunks (`window`): the driver
-            // must offer DMA-BUF export for that kind of buffer. Deliberately unhandled otherwise
+            // must offer the export (`EXPORT`) for that kind of buffer. Deliberately unhandled otherwise
             // (AGENTS.md rule 36): binding exported memory into a buffer without it is invalid.
             {
                 let (flags, usage) = window_kind();
                 let info = vk::PhysicalDeviceExternalBufferInfo::default().flags(flags).usage(usage)
-                    .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+                    .handle_type(EXPORT);
                 let mut props = vk::ExternalBufferProperties::default();
                 instance.get_physical_device_external_buffer_properties(pdev, &info, &mut props);
-                if !props.external_memory_properties.compatible_handle_types.contains(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT) {
-                    return Err(Error::Setup("the driver offers no DMA-BUF export for sparse buffers (the title windows): deliberately unhandled".into()));
+                if !props.external_memory_properties.compatible_handle_types.contains(EXPORT) {
+                    return Err(Error::Setup("the driver offers no opaque-fd export for sparse buffers (the title windows): deliberately unhandled".into()));
                 }
             }
             let has_budget = has(ash::ext::memory_budget::NAME);
-            let mut exts = vec![ash::khr::external_memory_fd::NAME.as_ptr(), ash::ext::external_memory_dma_buf::NAME.as_ptr()];
+            let mut exts = vec![ash::khr::external_memory_fd::NAME.as_ptr()];
             if has_budget { exts.push(ash::ext::memory_budget::NAME.as_ptr()); }
             let va_report = va_report && has(ash::ext::device_address_binding_report::NAME);
             if va_report { exts.push(ash::ext::device_address_binding_report::NAME.as_ptr()); }
@@ -835,19 +853,17 @@ impl Memory {
         let _tag = memreport::tag(["umem chunk vram", "umem chunk gtt", "umem chunk gttwc"][kind.index()]);
         let ty = self.types[kind.index()].ok_or(Error::NoMemoryType(kind))?;
         let mut flags = vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
-        let mut exp = vk::ExportMemoryAllocateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut exp = vk::ExportMemoryAllocateInfo::default().handle_types(EXPORT);
         // SAFETY: `ty` was checked against this device's types, the export and address flags are
         // enabled features, and the allocation is owned by `self` until freed.
         let memory = unsafe { self.device.allocate_memory(&vk::MemoryAllocateInfo::default()
             .allocation_size(size).memory_type_index(ty).push_next(&mut exp).push_next(&mut flags), None) }
             .map_err(|e| if e == vk::Result::ERROR_OUT_OF_DEVICE_MEMORY || e == vk::Result::ERROR_OUT_OF_HOST_MEMORY
                 { Error::OutOfMemory(kind) } else { e.into() })?;
-        let mut ext = vk::ExternalMemoryBufferCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(EXPORT);
         use vk::BufferUsageFlags as U;
         // SAFETY: the usage bits are supported by this device and the external-memory info names
-        // the dma-buf handle type enabled at creation.
+        // the export handle type enabled at creation.
         let buffer = match unsafe { self.device.create_buffer(&vk::BufferCreateInfo::default().size(size)
             .usage(U::TRANSFER_SRC | U::TRANSFER_DST | U::SHADER_DEVICE_ADDRESS | U::STORAGE_BUFFER
                 | U::UNIFORM_BUFFER | U::VERTEX_BUFFER | U::INDEX_BUFFER | U::INDIRECT_BUFFER
@@ -868,12 +884,19 @@ impl Memory {
         if let Err(e) = unsafe { self.device.bind_buffer_memory(buffer, memory, 0) } { return Err(fail(e.into())); }
         // SAFETY: the buffer was created with SHADER_DEVICE_ADDRESS usage and `device_address` is enabled.
         let da = unsafe { self.device.get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer)) };
-        // SAFETY: `memory` was allocated with the DMA_BUF export flag and is still owned here.
+        // SAFETY: `memory` was allocated with the `EXPORT` handle type and is still owned here.
         let fd = match unsafe { self.fdx.get_memory_fd(&vk::MemoryGetFdInfoKHR::default().memory(memory)
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)) } {
+            .handle_type(EXPORT)) } {
             Ok(fd) => fd,
             Err(e) => return Err(fail(e.into())),
         };
+        // The fd is mmapped over title addresses (`map_fd`): an opaque fd that is not a dma-buf is
+        // deliberately unhandled (AGENTS.md rule 36), never mapped.
+        if !dma_buf_fd(fd) {
+            // SAFETY: `fd` was returned just above and is owned here.
+            unsafe { libc::close(fd) };
+            return Err(fail(Error::Setup("the driver's opaque memory fd is not a dma-buf (umem mmaps it): deliberately unhandled".into())));
+        }
         Ok(RawChunk { memory, buffer, fd, device_address: da })
     }
 
@@ -1073,11 +1096,10 @@ impl Memory {
         let want = BIAS_REQUEST.wrapping_add(idx << WIN_SHIFT);
         let mut cap = vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(want);
         let (flags, usage) = window_kind();
-        // The chunks bound into this window are exported as DMA-BUFs (`make_chunk`), so a sparse
+        // The chunks bound into this window are exported (`EXPORT`, `make_chunk`), so a sparse
         // bind of that memory needs the window to declare the same handle type
         // (VUID-VkSparseMemoryBind-memory-02730). That the driver offers it is checked at setup.
-        let mut ext = vk::ExternalMemoryBufferCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
+        let mut ext = vk::ExternalMemoryBufferCreateInfo::default().handle_types(EXPORT);
         let ci = vk::BufferCreateInfo::default().size(WIN_SIZE).flags(flags).usage(usage)
             .push_next(&mut cap).push_next(&mut ext);
         let buffer = unsafe { self.device.create_buffer(&ci, None)? };
