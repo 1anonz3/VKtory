@@ -491,7 +491,7 @@ pub struct VulkanBackend {
     slot_dbg: HashMap<u32, String>,
     /// Watched ops saved so far (`watch_save`, VKB_WATCH_SAVE).
     watch_saved: u32,
-    /// Batch many ops into one submit (VKB_BATCH): descriptor writes then also change what earlier recorded ops see.
+    /// Batch many ops into one submit (off with `VKB_SYNC_OPS`): descriptor writes then also change what earlier recorded ops see.
     batch: bool,
     prev_pipe: u64,
     skip_pipes: HashSet<String>,

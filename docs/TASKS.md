@@ -775,19 +775,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `crates/victory-hle/src/modules/xmem.rs` 3,437. The size check only covers greenfield and victory-gpu.
 - **Start:** `greenfield/vkback/tests/policy.rs`.
 
-### Dead and answered toggles
-- **Goal:** remove switches that have only one used setting, and the byte-watch probes that overlap `VKB_WATCH`.
-- **Known:** 16 switches with an answered question or a single used setting are still read (sweep 2026-12-01; PR #81
-  removed `UMEM_BIND_COALESCE`, `VKB_ARENA_BLOCK_MB`, `VKB_CLEAR_CONVERT`, `VKB_HEAP_SLOTS`, `VKB_KEEP_DESTROYED` and
-  `VKB_LINEAR_INPLACE`): `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_MARKS`
-  (marks only in a profile frame and vk-replay), `VKB_MERGE_PASS` (on), `VKB_NARROW` (on; 5 branches in `sync.rs`),
-  `VKB_PIPE_THREADS` and `VKB_TRANSLATE_THREADS` (constants), `VKB_PRESENT_CALL` (off), `VKB_ROOT_VRAM` (off),
-  `VKB_STATS` (pick always on or off), `VKB_SYNC` (precise only; global and title-all go), `VKB_TEX_LAZY` and
-  `VKB_TITLE_KIND` (vk-replay, default), `VKB_TEX_POLL` (off, the pre-texwatch poll path goes), `VKB_WINDOW`
-  (constant), `VKB_XOR_DETILE` (on). Value in brackets: what stays. Also stale switch names in docs: `lib.rs:502`
-  `batch` says VKB_BATCH (it is `!VKB_SYNC_OPS`), `watch.rs:5` VKB_WATCH_ZERO (read nowhere), `srclife.rs:43`
-  "spill off" (the switch is gone).
-- **Start:** `greenfield/vkback/src/switches.rs`, `greenfield/tools/policy/toggles.txt`, `docs/learnings/cleanup.md`.
+### Byte-watch probes that overlap VKB_WATCH
+- **Goal:** one way to watch title bytes: the byte-watch probes that overlap `VKB_WATCH` go.
+- **Known:** the 16 single-setting switches of the 2026-12-01 sweep are all removed (#81, #85, #88, #90/#100, #91,
+  #92, #93, #99, #107). Left from the same item: the byte-watch probes next to `VKB_WATCH` (`watch.rs`).
+- **Start:** `greenfield/vkback/src/watch.rs`, `greenfield/tools/policy/toggles.txt`, `docs/learnings/cleanup.md`.
 
 ### Event stream
 - **Goal:** one definition of the event stream (vicrec's format) shared by the recording side and vkback live;
