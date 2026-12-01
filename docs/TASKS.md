@@ -132,7 +132,10 @@ to translate or compile new shaders are exempt and reported separately.
   **PR #116 (merged):** resolving borrows the table (`ViewTable::resolve_ref`, no `View` clones or `Vec`s), one
   cache lookup per slot (`Paged::slot_mut`), and the resource description parsed once: `slot_reads at Execute`
   8.64 -> 7.91 ms a frame and renderer CPU -1.2 ms a frame (A/B/B/A, RX 9070 XT). The "not a view" re-resolves
-  are still open. **Streaming (Seen on: presentwait b1, boat start 300 s):** index slots at Execute 6.4 s and slot
+  are still open. **PR #143 (merged, 1befc31):** a flat table for the primary view heap, null and stride writes
+  fused into one helper job, flat issue counters: `slot_reads at Execute` 12.9 -> 9.4 ms a frame (-27%), renderer
+  CPU 38.1 -> 31.4 ms a frame, fps +10% (A/B/B/A, boat dock, RX 9070 XT, the contributor's runs on ab7b4e6). The
+  "not a view" re-resolves (the fix shape below) are still open. **Streaming (Seen on: presentwait b1, boat start 300 s):** index slots at Execute 6.4 s and slot
   reads in lists 1.7 s of the frames over 50 ms. **Fix shape:** keep every slot's resolution, "not a view" included,
   until the title writes the slot (the heap sync and slot writes already say which slots changed), so an unchanged
   slot costs a lookup, not a resolve; same cache for the slot reads in lists.
