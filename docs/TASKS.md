@@ -921,12 +921,24 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   the older one-time fault before #34 is not explained by it. **Fix:** branch `ss75-devloss` (`raw_twin` moves only
   raw reads; TRANSLATOR_VERSION 13), merged: Series S boat and prison 120 world s each, no fault (main faulted at
   present ~920); validation run without new errors; Series X picture gates prison and boat pass.
-  **Rechecked on: 1fab7d5 and dfb18d9 (issue #75, RX 6650 XT, Series S): no fault** over several runs (it faulted
-  seconds into loading before). That run's café cutscene renders black (menu and skip prompt render): a separate
-  issue. Rechecks still wanted: the RX 9060 XT Series S run and a long Series X run. What stays open here is the
-  older one-time fault from before #34.
+  **Rechecked on: 1fab7d5 and dfb18d9 (issue #75, RX 6650 XT, Series S): no page fault** over several runs (it
+  faulted seconds into loading before). The café cutscene renders black, and one run lost the device to a GPU hang
+  there: "Series S café cutscene: black, and one GPU hang" below. Rechecks still wanted: the RX 9060 XT Series S run
+  and a long Series X run. What stays open here is the older one-time fault from before #34.
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
+
+### Series S café cutscene: black, and one GPU hang
+- **Goal:** the Series S version renders the café cutscene and does not hang the GPU there.
+- **Known (issue #75 comments, Seen on: 1fab7d5 and dfb18d9):** RX 6650 XT (RDNA2, 8 GB), Series S version. The
+  café cutscene renders black while audio plays; the pause menu and the skip prompt before it render. Every run
+  so far (several, dfb18d9). On 1fab7d5 (first start, 3,336 shaders translated in 71 s) the device was lost at present
+  1986 to a GPU hang, not a page fault: kernel `ring gfx_0.0.0 timeout, signaled seq=5993885, emitted seq=5993887`
+  (thread `vkback-submit`), ring reset, no `GCVM_L2_PROTECTION_FAULT_STATUS`; vk.log ends with `timeline wait failed`
+  and `DEVICE LOST at present 1986`. A devcoredump exists on that machine. Not known yet: whether the Series X
+  version shows the same scene, whether the hang repeats, and whether black and hang share a cause.
+- **Start:** an F9 mark while it is black (`vkback mark`, the stats window after it); the hang's devcoredump ring
+  and IB sections; "Rare device loss on a command buffer page" above for the fault-side tools.
 
 ### View-index clamps to slots that no longer exist
 - **Goal:** a garbage heap index in a translated shader reads a null, never past its binding.
