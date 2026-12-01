@@ -384,7 +384,17 @@ to translate or compile new shaders are exempt and reported separately.
   validation. **Proof done (issue #57 comment, PR #68 tests):** a sampled image and a storage buffer on one
   `MUTABLE` binding pass `spirv-val --target-env vulkan1.3` and pipeline creation under validation with an empty
   log, so aliasing holds on RADV + dxil-spirv and the translator is no longer a blocker: the port is the remapper's
-  binding constants plus the backend. **Design decision open (the maintainer's), before any code.**
+  binding constants plus the backend.
+  **Runtime facts (issue #57, `vk-mutprobe` on the reference card):** a mutable slot holds one descriptor at its
+  start (ACO loads the 32-byte slot once); within a family every op works on one descriptor (an image descriptor
+  serves sampled and storage, a buffer descriptor serves texel, raw SSBO and UBO), but reading an image descriptor
+  through a buffer op or the reverse, or a half-written slot, **faults the GPU** (twice), where the console reads
+  defined garbage. So a strict one array risks device loss on any kind mismatch and can hold only one family's null.
+  Proposed shape: two mutable family bindings as vkd3d-proton's `VKD3D_BINDLESS_MUTABLE_TYPE_SPLIT_RAW_TYPED`
+  (`state.c` ~8174-8203): images at `heap_slots`, buffers (both texel types, SSBO, UBO) at `heap_slots + RAW_TWIN`;
+  4,589,577 per stage (01688/01687/03428 go), set 0 89 MiB, 3 write positions instead of 9, nulls per family.
+  Open before a game run: structured reads of a non-R32 texel-form descriptor. **Design decision open (the
+  maintainer's: two families, one array, raw records or raw addresses), before any code.**
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
