@@ -1092,7 +1092,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   one-channel counter case, so dxil-spirv makes a float storage image. Pixel shader 5ad3a82b1c3cc63a30f2451375447485
   (boat cutscene tile binning) stores the constant 1 (bits 0x1, float 2^-149) that way to an R8_UINT view. RADV
   writes the bits (the tile flags read 1), but the type mismatch is undefined. Needs: the store's type from the view
-  (or a typeless/raw store), and a validation run to see whether the layers report it.
+  (or a typeless/raw store).
+- **Validation does not see it (Seen on: ab7b4e6, issue #138):** a 125 s boat cutscene run with the Khronos layers
+  (errors only) reported only the four known VUIDs (03428, 01688, 01687, 06409) and nothing on the store's type. So
+  the layers cannot gate the fix: the check comes from the translator side (compare each store's SPIR-V type with the
+  bound view's numeric type, counted, loud on a mismatch per rule 32).
 
 ### In-place linear textures: contents check
 - **Goal:** proof per texture that a linear texture bound in place shows the title's bytes, not only that the
