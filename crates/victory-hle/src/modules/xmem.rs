@@ -3169,16 +3169,19 @@ mod tests {
             );
             assert!(!a.is_null());
             assert_eq!(XMemMapPhysicalPages(a, 4, pages.as_ptr()), a);
-            let (first, stop) = (a as usize, AtomicBool::new(false));
+            let (first, stop, started) = (a as usize, AtomicBool::new(false), AtomicBool::new(false));
             // SAFETY: mapped read-write.
             unsafe { (first as *mut u64).write_volatile(0) };
             std::thread::scope(|s| {
                 let title = s.spawn(|| {
                     let mut n = 0u64;
+                    started.store(true, Ordering::Relaxed);
                     // SAFETY (the block): the first page is the title's all
                     // the time; a fault would end the process.
                     unsafe {
                         while !stop.load(Ordering::Relaxed) {
+                            // Exact: the page is the title's all the time, so it reads back what it
+                            // wrote. An older value is a lost write (TASKS "Failing and flaky tests").
                             assert_eq!((first as *const u64).read_volatile(), n);
                             n += 1;
                             (first as *mut u64).write_volatile(n);
@@ -3186,6 +3189,9 @@ mod tests {
                     }
                     n
                 });
+                // Wait for the thread to be running before remapping other pages: otherwise `stop`
+                // can be set before its loop starts and the `n > 0` assertion flakes.
+                while !started.load(Ordering::Relaxed) { std::hint::spin_loop(); }
                 // SAFETY: as above.
                 while !title.is_finished() && unsafe { (first as *const u64).read_volatile() } < 100 {}
                 for page in [3, 2, 1] {
