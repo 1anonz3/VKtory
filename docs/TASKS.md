@@ -16,8 +16,9 @@ Ground rules that apply to every item:
   logged error (see "Loud-fail counters" below). No silent fallbacks.
 - **A bug item names the commit it was seen on** (`Seen on:`). Before working on it, retest on current main:
   a later fix may already have removed it.
-- **Regressions first.** An item marked **Regression** (worked on an earlier commit, broken or slower now) comes
-  before every other item (AGENTS.md rule 37).
+- **Regressions first.** When picking the next item, one marked **Regression** (worked on an earlier commit, broken
+  or slower now) comes before the older ones (AGENTS.md rule 37). The change that caused it is not reverted for
+  that when it was correct; the regression is fixed forward.
 
 ---
 
