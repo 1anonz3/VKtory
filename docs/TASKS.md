@@ -737,8 +737,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 ### The renderer outside `diagnostics`
 - **Goal:** the vkback recorder and transport build unconditionally; the `diagnostics` feature keeps only real
   diagnostics.
-- **Known:** the only renderer route compiles only with `--features diagnostics` (about 200 cfg sites), so every
-  build uses it.
+- **Known:** #119: the recorder and transport build in every Windows build (`cfg(windows)`); a Windows build
+  without `diagnostics` compiles and clippy is clean. Not done yet: a run of such a build (`tools/build.sh` still
+  passes `--features diagnostics`), and the native (non-Windows) victory-gpu build is not clippy clean (unused
+  `OnceLock` in `pipeline.rs`, unused `this`/`counter` and a needless `mut` in `list.rs`; CI does not run native
+  clippy on victory-gpu).
 - **Start:** `crates/victory-gpu/src/lib.rs`, `crates/victory-gpu/Cargo.toml`.
 
 ### Slim victory-gpu
