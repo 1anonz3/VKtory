@@ -291,10 +291,9 @@ to translate or compile new shaders are exempt and reported separately.
     `-Read`).
   - Features used but not enabled: compute shader derivatives (`VkShaderModuleCreateInfo-pCode-08740`, `-08742`),
     mesh/task shader derivatives (`RuntimeSpirv-meshAndTaskShaderDerivatives-10153`).
-  - Descriptor limits: every pipeline layout declares 8,388,608 storage buffers, 2 over the device limit
-    (`VkPipelineLayoutCreateInfo-descriptorType-03018`, `-03024`, `-03031`, `-pSetLayouts-03039`), and every stage
-    counts 20,971,520 resources against `maxPerStageResources` 8,388,606 (`VkGraphicsPipelineCreateInfo-layout-01688`,
-    `VkComputePipelineCreateInfo-layout-01687`, `VkRayTracingPipelineCreateInfoKHR-layout-03428`).
+  - Descriptor limits: every stage counts 12,910,592 resources against `maxPerStageResources` 8,388,606
+    (`VkGraphicsPipelineCreateInfo-layout-01688`, `VkComputePipelineCreateInfo-layout-01687`,
+    `VkRayTracingPipelineCreateInfoKHR-layout-03428`); owner "Descriptor heap as one array, not seven typed ones".
   - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
   - Shared images: a DMA-BUF image bound to memory exported with another handle type
     (`vkBindImageMemory-memory-02728`, `VkExportMemoryAllocateInfo-handleTypes-09860`).
