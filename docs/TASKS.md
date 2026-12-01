@@ -873,8 +873,14 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   window base (`0xffff800000000000`, length `0xeb00000`); the fault is 488 MiB past its start. *Guess, not measured:*
   235 MiB is our descriptor set 0 with the seven typed bindings (issue #57), so this would be a scalar descriptor
   load at an index ~16M slots past the heap (`heap_slots` 1,245,184): a garbage or mis-scaled slot index in a
-  translated shader. Next: reproduce on the reference card in Series S (deterministic there?), confirm what the
-  235 MiB buffer is, then find the shader and the index (a descriptor-index bound check in a diagnostics build).
+  translated shader.
+  **Reproduced on the reference card (2 of 2 Series S runs, boat and prison starts, main 440caf954):** GPUVM fault at
+  `0x80001f000000`, device lost at present ~920. Bind log: two 235.0 MiB buffers in the 32-bit window, the descriptor
+  buffer before and after `use_direct_descriptors` moves it (the first, at the window base, is unbound; the second
+  at `0x0f800000` stays, ending `0x1e300000`); nothing ever covers the fault page, 13 MiB past the second's end.
+  The fault address is exactly twice the second buffer's (guess: a base added twice somewhere; vkback's own offsets
+  are 0, tape.rs). Next: find the dispatch/draw that faults (the last submission's pipelines; a bound check on
+  descriptor indices in a diagnostics build) and whether its index or its base is wrong. Runs: <scratch>/ss75.
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
