@@ -1033,26 +1033,6 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### The bind log write under its lock stalls every thread for seconds
-- **Goal:** writing the bind log (`UMEM_BINDLOG`) never blocks a thread that logs a bind; a slow disk costs log
-  lines (dropped and counted), never frames.
-- **Known (Seen on: the presentwait measurement build, greenfield/main + counters, RX 9070 XT, boat start 300 s;
-  run <scratch>/presentwait/runs/m-boat, lat.txt):** once, at present ~846, one Execute took 11,380 ms, 11,374 ms of
-  it in "slot_reads at Execute (index slots)". It overlapped remap 715154 on the streaming queue: taken 56 us after
-  its release, done 11.4 s later, at the same moment the renderer went on ("page-mapping copy 715154 ... not done after
-  5 s", given up 1, longest remap 11,395 ms). So the two most likely blocked each other (umem's locks or a bind flush);
-  not seen in the earlier 300 s boat runs (long-main, long-c).
-  **Second occurrence (presentwait b1, d7e770388, boat 300 s, world 142 s):** one Execute took 2,291 ms (renderer CPU
-  29.7 ms of it: blocked, not busy), the descriptor helper ("aside") 2,299 ms at the same time, no remap in flight.
-  **Cause, from the stats line of both runs:** "lock waits of the renderer: umem/src/bindlog.rs:46" 11,340.7 ms
-  (m-boat) and 2,290.2 ms (b1), with "bind flush: bind log write 2299.3 ms" and a system IO stall (PSI IO 1,133 ms in
-  b1's window; m-boat's window had heavy swapping, IO 2,136 s system-wide). `bindlog::line` writes the 64 KiB buffer
-  to `binds.txt` under the log's lock, so a slow disk write blocks every thread that logs a bind: the renderer, the
-  descriptor helper and the remapper's bind flush. Rule 31 (no run IO on a hot thread); the class is queue row 0t
-  (async-writes). Not remaps waiting on slot reads: the remap in m-boat waited on the same lock.
-- **Start:** `greenfield/umem/src/bindlog.rs` `line`/flush: hand the buffer to a writer thread, drop and count on
-  overflow (rule 31); `UMEM_BINDLOG` is set in every verify run (`<scratch>/verify/inner.sh`).
-
 ### Reads of pages while their remap is under way
 - **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
   queues' work stay allowed (the console does not order them against it either).
@@ -1134,17 +1114,17 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   or buffer refusals, streaming counters around world ~160 s); which draws make that character's clothing (a mark
   with a draw list, or the flickercap tool's draw logging) and whether they are issued at all.
 
-### Linear textures not bound in place: count the reasons
-- **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one
-  whose reason is ours rather than the device's.
-- **Known (Seen on: main after #121's fix, RX 9070 XT, house validation run):** "tiling: linear" 20,995, in place
-  12,556; the other ~8,400 take a copy. `imgmake.rs` `make_linear_in_place` returns early, without counting why, for:
-  not 2D; render target, depth or MSAA; more than one mip or layer; depth or BC formats; source not title memory;
-  title bytes shorter than pitch x height; no umem memory at the address; format features or the external-image
-  query refusing. Some are Vulkan's limits on linear images (BC, often mips and layers on a given driver), some are
-  ours. Every copy costs arena memory and a texture refresh when the title rewrites it.
-- **Start:** one counter per early return in `make_linear_in_place`, shown with "tiling: linear" (`fill.rs`
-  `count_tiling`); one house and one boat run; then a task per reason worth lifting.
+### Linear textures with mipmaps are not bound in place
+- **Goal:** a console-linear texture with mipmaps is bound in place over its title memory like a single-level one,
+  where Vulkan and the console layout allow it.
+- **Known (Seen on: PR #129's counters, RX 9070 XT, boat start 125 s; stats line "not in place:"):** of the attempts
+  that took a copy, mips 44,489, not 2D 5,887, depth or BC format 2,134, render target 782, array 607, info
+  tiling/mips/layers 517, source not title memory 20, no umem memory 12; the device side (format features, external
+  query, layout or memory fit) 0. House: the same order (mips 34,522). So the largest reason is ours: one linear
+  image has one level in Vulkan, and `make_linear_in_place` takes single-level textures only.
+- **Start:** `imgmake.rs` `make_linear_in_place`; how the console lays out the levels of a linear texture
+  (`frame::texture` `tiling`), whether one linear image per level (views per level) or a level-0-only image with the
+  other levels copied fits the shaders' sampling.
 
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
