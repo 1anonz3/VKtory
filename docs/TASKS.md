@@ -883,6 +883,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   The fault address is exactly twice the second buffer's (guess: a base added twice somewhere; vkback's own offsets
   are 0, tape.rs). Next: find the dispatch/draw that faults (the last submission's pipelines; a bound check on
   descriptor indices in a diagnostics build) and whether its index or its base is wrong. Runs: <scratch>/ss75.
+  **Third card (issue #75 comment):** RX 6650 XT (RDNA2, 8 GB): Series S always faults seconds into loading, Series X
+  never; same SQC data read, `PERMISSION_FAULTS 3`, at `0x800023000000`, device lost at present 820. RDNA2's larger
+  descriptors make the descriptor buffer bigger; if the fault is again twice the second buffer's address, that
+  buffer sits at `0x11800000` there (a bind log on that card answers it).
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
