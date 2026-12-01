@@ -1080,9 +1080,16 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   barrier); their writes are order-independent; ForcedSampleCount 0, conservative raster made, the area does not
   clip. Tile masks between frames change little in a still shot (a one-frame flip next to a face). Nothing wrong
   is shown in the pass itself, and the 640x360 pass's image is not identified yet.
-- **Start:** a maintainer F9 mark with `VKB_TLCAP=1` at the moment the face shadow flickers (the VKB_TLCAP tool on branch greenfield/flickercap, "Target-less
-  draws over 3 frames"), then the tiles over the face across the 3 frames, and the pass's inputs (per-tile depth range,
-  volume list) and readers.
+- **Measured at the flicker (maintainer F9 marks 1-3, boat cutscene, 2026-12-01, same tool):** nothing in the target-less
+  passes or their direct readers singles out the flickering face. Changed texels frame to frame, face vs elsewhere:
+  tile flags 0.0% vs 0.4% (never A-B-A); the D16S8 depth a reader writes 7.5% vs 6.0%, A-B-A 1.1% vs 0.9%; R32_UINT
+  320x180 11.4% vs 10.2%. A uniform 1-2% A-B-A is what sub-pixel jitter does to depth and depth-derived masks; the
+  80x45 per-tile depth range drifts with the jitter; the 640x360 pass's image stays zero. So the flicker is
+  downstream: the shading that uses the tile lists, the shadow sampling, or the temporal resolve.
+- **Start:** one user-driven run at the flicker: `echo 8 > <run>/shot.req` (8 consecutive shown frames), find face
+  pixels that flip A-B-A in the final image; a pixel history (pixprobe, `<run>/shot.probe`, `hist.py`) of one such
+  pixel names the op that writes the alternating value; then record that op's inputs and output over 3 frames (the
+  tlcap tool armed by pipeline instead of target-less draws).
 
 ### Image stores are float-typed whatever the view's format
 - **Goal:** a console image store reaches the image as the console writes it, in a shader image type that matches the
@@ -1121,11 +1128,19 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   images (2,672 MB) fit the title's data planes by size; 518 (1,369 MB) need more on RADV (console metadata planes
   not modelled); alignment and contiguity within one umem chunk not measured. Learning: memory-placement.md
   "Title memory under GPU-written images is backed twice".
-- **Needs:** aliasing as Vulkan allows it: the first use after another target used the memory is a transition from
-  UNDEFINED or a clear, with DCC/HTILE initialised; the 58 MB in GTT would render from GTT.
-- **Start:** the census (`vkback/src/rtsize.rs`), add RADV's alignment per image (a `VkMemoryRequirements` query:
-  rule 35's validation run then applies); `imgmake.rs` (`make_linear_in_place` binds linear textures in place
-  already, the model), `arena.rs`.
+- **Progress (rtinplace, 2026-12-01, branch greenfield/rtinplace, not merged):** umem chunks are plain memory now and
+  the title's CPU views mmap RADV's DRM fd (3273b3716; exported memory makes RADV require a dedicated allocation and
+  drop DCC/HTILE for every optimal image). In-place census (Seen on: 3273b3716, house and boat, `UMEM_MEMREPORT=1`):
+  fit colour 606 (1,647 MB), depth 1; not: size colour 167 (700 MB) + depth 351 (668 MB: HTILE past the title's data
+  plane), one-chunk run colour 63 (1,025 MB), alignment 0, no memory 0. Hand-off with the stage-2 design:
+  <scratch>/rtinplace/handoff.md.
+- **Needs:** aliasing as vkd3d-proton does it: an enhanced texture barrier with LayoutBefore UNDEFINED becomes an
+  UNDEFINED transition (metadata initialised); legacy aliasing barriers defer it to the activating full clear / copy /
+  discard (command.c); the 58 MB in GTT would render from GTT. Depth needs the console's metadata planes checked;
+  targets over two chunks need umem to back the range in one run.
+- **Start:** `vkback/src/imgmake.rs` `make_image` (bind via `umem::Memory::memory_of` as `make_linear_in_place`; the
+  census `rtsize.rs` `in_place_fit` has the checks), `lib.rs` `barrier_groups` (today only `need_barrier`), texback
+  kinds stay out of place.
 
 ### Targets of one description over the same memory are separate images
 - **Goal:** two GPU-written textures with the same description over the same physical title memory show the same
