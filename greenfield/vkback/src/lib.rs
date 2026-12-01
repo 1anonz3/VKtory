@@ -620,8 +620,6 @@ pub struct VulkanBackend {
     /// Direct mode: a draw or dispatch was recorded after the open clamp prologue took its place
     /// (gpu-hints #5 count in `execute_indirect`).
     wrote_after_pro: bool,
-    /// Precise: narrow barrier source scopes to the stages that ran since the last barrier (VKB_NARROW=0 off).
-    narrow: bool,
     /// Stages and write accesses of work recorded since the last barrier.
     since: (vk::PipelineStageFlags2, vk::AccessFlags2),
     /// Ops recorded in the current epoch body.
@@ -924,13 +922,12 @@ impl VulkanBackend {
                 epoch_clamps: vec![],
                 clamp_pro: None,
                 wrote_after_pro: false,
-                narrow: crate::envc!("VKB_NARROW").map_or(true, |v| v != "0"),
                 since: (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
                 body_ops: 0,
                 clear_convert: true,
                 pass_open: None,
                 bound: (vk::CommandBuffer::null(), [vk::Pipeline::null(); 2], [vk::PipelineLayout::null(); 2]),
-                marks_on: crate::envc!("VKB_MARKS").map_or(true, |v| v != "0"),
+                marks_on: true,
                 mark_tags: vec![],
                 prof_tags: gpuprof::ProfTags::default(),
                 prof_indirect: vec![],
