@@ -646,6 +646,16 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   compiling after each.
 - **Start:** `Cargo.toml` (`[workspace.lints.rust]`), `greenfield/Cargo.toml`, `greenfield/wine/Cargo.toml`.
 
+### victory-hle's switches in the toggle inventory
+- **Goal:** every environment switch victory-hle reads is in `greenfield/tools/policy/toggles.txt` with its owner,
+  reason and removal at its definition, and the policy test enforces it (AGENTS.md rule 2).
+- **Known:** the toggle walk in `greenfield/vkback/tests/policy.rs` covers only `greenfield` and
+  `crates/victory-gpu` (`ROOTS`), so victory-hle's switches (`VICTORY_DSP_*`, `VICTORY_XMA_DUMP`,
+  `VICTORY_AUDIO_CAPTURE`, ...) are never checked: 44 `VICTORY_*` names there are not in `toggles.txt`, and
+  listing one fails the test because nothing in `ROOTS` reads it (issue #65). Seen on: 2e913f9d3 (main, counted).
+- **Next:** add `crates/victory-hle` to `ROOTS`, then list each switch, or delete the ones nobody needs (rule 2).
+- **Start:** `greenfield/vkback/tests/policy.rs`, `greenfield/tools/policy/toggles.txt`, `crates/victory-hle/src/`.
+
 ### One unix library
 - **Goal:** fold the older `umem-unix` / `umem-pe` pair into `vkback-unix`; one loader, one table of call codes.
 - **Start:** `greenfield/wine/`, `greenfield/wine/codes.rs`.
