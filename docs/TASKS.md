@@ -285,8 +285,11 @@ to translate or compile new shaders are exempt and reported separately.
   ~4.0 GB, 1,189 images; the title's targets at its own resolution, not the window's), so not a leak, but half of
   an 8 GB card before any texture. Not known yet: whether the 300 ms of recording is waiting for memory (image
   memory or arena blocks waited for) or work.
-  #111 (the GTT line no longer counts free arena-block bytes as used) may reduce the refusals here: recheck both
-  8 GB reports on main after 1325b2f.
+  #111 (the GTT line no longer counts free arena-block bytes as used): **Rechecked on: 1325b2f (#103, RX 6650 XT):
+  much better**, "a bit more than 50 %" of the cell's textures visible; `texture refused (VRAM budget)` stops
+  growing (quiet in the window, 56,567 total). Still growing: `refill put off: none of its memory is mapped`
+  (+2,047 a window) and `title memory partly unmapped` (+2,155): textures whose title memory the title streamed out,
+  kept at their last fill or zero. That is the next part for 8 GB. #106 not rechecked yet.
 - **Start:** `greenfield/vkback/src/slotwrite.rs` ("texture refused (VRAM budget)"), `greenfield/vkback/src/residency.rs`,
   `greenfield/vkback/src/arena.rs`; "Memory placement: VRAM vs GTT" above.
 
