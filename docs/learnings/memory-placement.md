@@ -396,6 +396,8 @@ write-combined space go to VRAM. `UMEM_PLACE`, `UMEM_VRAM_MAX_MB`, `VICTORY_UMEM
 
 ## Chunks without export: the title's CPU views mmap the driver's DRM fd (rtinplace, 2026-12-01)
 
+Not on main: this describes branch greenfield/rtinplace (not merged). Main still exports its chunks (OPAQUE_FD).
+
 - **Why chunks must not be exported for render targets in place** (*Solid*, RADV 26.3.1 source + probe
   <scratch>/rtinplace/probe/probe.c under VVL): an image bound to exported memory must declare the handle type
   (VUID-vkBindImageMemory-memory-02728). RADV then (a) requires a dedicated allocation for every external image whose
