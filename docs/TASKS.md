@@ -732,16 +732,6 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   review (#36, 2026-12-01). Check what of it a run still reaches, then delete it (or keep only what vkback calls).
 - **Start:** `crates/victory-gpu/src/`, `crates/victory-hle/src/modules/xmem.rs` (`MEM_WRITE_WATCH`).
 
-### The root workspace's rustc lints everywhere
-- **Goal:** greenfield and greenfield/wine deny `unsafe_op_in_unsafe_fn` and `unused_must_use` as the root workspace
-  does, and xtask's lint-table check covers the rustc table too.
-- **Known:** with the lint on, ~95 unsafe operations inside `unsafe fn` bodies need their own `unsafe {}` block and
-  SAFETY note, most in umem-unix, umem-pe and vkback-unix (issue #41). Mechanical. Seen on: 2dd59da.
-  An attempted pass (issue #41 comment): ~39 sites in umem, then vkback/frame, ~16 in the wine crates. Not a scripted
-  mass wrap (wrapping a `let` changes scope; each site needs its own SAFETY note): file by file, umem first,
-  compiling after each.
-- **Start:** `Cargo.toml` (`[workspace.lints.rust]`), `greenfield/Cargo.toml`, `greenfield/wine/Cargo.toml`.
-
 ### victory-hle's switches in the toggle inventory
 - **Goal:** every environment switch victory-hle reads is in `greenfield/tools/policy/toggles.txt` with its owner,
   reason and removal at its definition, and the policy test enforces it (AGENTS.md rule 2).
@@ -785,37 +775,23 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `crates/victory-hle/src/modules/xmem.rs` 3,437. The size check only covers greenfield and victory-gpu.
 - **Start:** `greenfield/vkback/tests/policy.rs`.
 
-### Dead and answered toggles
-- **Goal:** remove switches that have only one used setting, and the byte-watch probes that overlap `VKB_WATCH`.
-- **Known:** 16 switches with an answered question or a single used setting are still read (sweep 2026-12-01; PR #81
-  removed `UMEM_BIND_COALESCE`, `VKB_ARENA_BLOCK_MB`, `VKB_CLEAR_CONVERT`, `VKB_HEAP_SLOTS`, `VKB_KEEP_DESTROYED` and
-  `VKB_LINEAR_INPLACE`): `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_MARKS`
-  (marks only in a profile frame and vk-replay), `VKB_MERGE_PASS` (on), `VKB_NARROW` (on; 5 branches in `sync.rs`),
-  `VKB_PIPE_THREADS` and `VKB_TRANSLATE_THREADS` (constants), `VKB_PRESENT_CALL` (off), `VKB_ROOT_VRAM` (off),
-  `VKB_STATS` (pick always on or off), `VKB_SYNC` (precise only; global and title-all go), `VKB_TEX_LAZY` and
-  `VKB_TITLE_KIND` (vk-replay, default), `VKB_TEX_POLL` (off, the pre-texwatch poll path goes), `VKB_WINDOW`
-  (constant), `VKB_XOR_DETILE` (on). Value in brackets: what stays. Also stale switch names in docs: `lib.rs:502`
-  `batch` says VKB_BATCH (it is `!VKB_SYNC_OPS`), `watch.rs:5` VKB_WATCH_ZERO (read nowhere), `srclife.rs:43`
-  "spill off" (the switch is gone).
-- **Start:** `greenfield/vkback/src/switches.rs`, `greenfield/tools/policy/toggles.txt`, `docs/learnings/cleanup.md`.
+### Byte-watch probes that overlap VKB_WATCH
+- **Goal:** one way to watch title bytes: the byte-watch probes that overlap `VKB_WATCH` go.
+- **Known:** the 16 single-setting switches of the 2026-12-01 sweep are all removed (#81, #85, #88, #90/#100, #91,
+  #92, #93, #99, #107). Left from the same item: the byte-watch probes next to `VKB_WATCH` (`watch.rs`).
+- **Start:** `greenfield/vkback/src/watch.rs`, `greenfield/tools/policy/toggles.txt`, `docs/learnings/cleanup.md`.
 
 ### Event stream
 - **Goal:** one definition of the event stream (vicrec's format) shared by the recording side and vkback live;
   decode once only if a measurement shows the cost.
 - **Start:** `greenfield/vicrec/`, `crates/victory-gpu/src/record.rs`, `greenfield/vkback/src/live.rs`.
 
-### Retire the file-capture toolchain
-- **Goal:** delete everything that only reads capture files.
-- **Known:** captures to a file (`VICTORY_RECORD`) were removed on 2026-11-29 and no capture is left to read, so
-  these tools have nothing to run on: vkback's `vk-replay`, `vk-texdiff` and `vk-restore-test`; frame's
-  `frame-decode`, `-indirect`, `-passes`, `-replay`, `-textures` and its examples; the capture-only parts of
-  `frame` (`Replayer`, `memrestore`, snapshots), `vicrec::restore`, the capture fill in `vkback/src/tmem.rs`,
-  and the `VKB_*` switches only they read. Kept: vicrec's event format (vkback live streams the title's calls
-  in it), `vk-store`, `vk-xlcost`, `greenfield/tools`. Check each live maintainer before deleting (scan, tmem and
-  residency share types with live). The one-shader hang repro (`VKB_TEST_SHADER`, dummy descriptors) comes back
-  only when needed, as a small tool that reads the shader store.
-- **Start:** `greenfield/vkback/src/bin/`, `greenfield/frame/`, `greenfield/vicrec/src/restore.rs`,
-  `greenfield/tools/policy/toggles.txt`; `docs/learnings/replay-and-capture.md`.
+### Code only the capture tools used
+- **Goal:** with the capture tools gone (#107), remove what only they reached.
+- **Known:** `VulkanBackend` still has `live == false` paths for the replay (`be.live` is set only in `live.rs`; e.g.
+  the per-list issue copy in `lib.rs` for the old replay report), and `shader::Containers::Dir` (a capture's shader
+  folder) is left for tests. Check each before removing: vk-xlcost and vk-mutprobe may construct a backend.
+- **Start:** `grep -n "self.live\|\.live =" greenfield/vkback/src`, `greenfield/vkback/src/shader/tools.rs`.
 
 ### Texture writes without page guards
 - **Goal:** detect title writes to textures without page guards (1.5-4.6 ms a frame of refresh work, and a race),
@@ -950,8 +926,13 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 
 ---
 
-## Recently done (2026-11-28 to 2026-11-30)
+## Recently done (2026-11-28 to 2026-12-01)
 
+- The root workspace's rustc lints (`unsafe_op_in_unsafe_fn`, `unused_must_use`) in all workspaces, every unsafe
+  operation in its own block with its own SAFETY note; xtask checks both lint tables (#101, #102, #104, #108; issue #41).
+- The file-capture toolchain is gone: vk-replay, vk-texdiff, vk-restore-test, the frame-* tools and their capture-only
+  modules (~4,000 lines, #107).
+- Seven single-setting switches and three debug probes removed (#85, #88, #90/#100, #91, #92, #93, #99).
 - Continuous integration on Linux: `.github/workflows/ci.yml` (no GPU) runs `tools/build.sh`, clippy with
   `-D warnings` in all five workspaces and the native tests; greenfield and wine carry a copy of the root's clippy
   table, kept equal by xtask's `lint_tables_match`.

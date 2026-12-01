@@ -41,7 +41,7 @@ enum Layout { SparseContiguous, Sparse64K, Sparse4K }
 
 struct Pipe { pipeline: vk::Pipeline, layout: vk::PipelineLayout }
 
-unsafe fn pipe(d: &ash::Device, src: &str, name: &str) -> Pipe {
+fn pipe(d: &ash::Device, src: &str, name: &str) -> Pipe {
     let dir = std::env::temp_dir().join(format!("umem-spd-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (c, o) = (dir.join(format!("{name}.comp")), dir.join(format!("{name}.spv")));
@@ -50,11 +50,14 @@ unsafe fn pipe(d: &ash::Device, src: &str, name: &str) -> Pipe {
     assert!(st.success());
     let bytes = std::fs::read(&o).unwrap();
     let words: Vec<u32> = bytes.chunks(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
-    let module = d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None).unwrap();
+    // SAFETY: `words` is a whole SPIR-V module read from the compiled file.
+    let module = unsafe { d.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None) }.unwrap();
     let pc = [vk::PushConstantRange::default().stage_flags(vk::ShaderStageFlags::COMPUTE).size(24)];
-    let layout = d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().push_constant_ranges(&pc), None).unwrap();
+    // SAFETY: the push-constant range is within the device's limits and lives until this returns.
+    let layout = unsafe { d.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().push_constant_ranges(&pc), None) }.unwrap();
     let stage = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(module).name(c"main");
-    let pipeline = d.create_compute_pipelines(vk::PipelineCache::null(), &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(layout)], None).unwrap()[0];
+    // SAFETY: the module and layout were made above and stay alive with the pipeline.
+    let pipeline = unsafe { d.create_compute_pipelines(vk::PipelineCache::null(), &[vk::ComputePipelineCreateInfo::default().stage(stage).layout(layout)], None) }.unwrap()[0];
     Pipe { pipeline, layout }
 }
 
@@ -78,7 +81,7 @@ fn run(h: &Harness, p: &Pipe, base: u64, out: u64, words: u32, steps: u32, group
 fn scenario(kind: Kind, layout: Layout) {
     const LEN: u64 = 128 * MIB;
     let h = harness(small_cfg());
-    let (sp, ch) = unsafe { (pipe(h.mem.device(), STREAM, "stream"), pipe(h.mem.device(), CHASE, "chase")) };
+    let (sp, ch) = (pipe(h.mem.device(), STREAM, "stream"), pipe(h.mem.device(), CHASE, "chase"));
     let v = window_low(LEN);
     let outb = h.mem.commit(Kind::GttCached, window_low(MIB), MIB).unwrap();
     let t = Instant::now();

@@ -1,8 +1,7 @@
 //! `VKB_WATCH`: which op changes given bytes of title memory (per-op mode), with ranges that can be
 //! armed while the title runs.
 //!
-//! `VKB_WATCH=<addr hex>:<len hex>[,...]` (may be empty), with `VKB_WATCH_BIND=1` ([`bind`]) and
-//! `VKB_WATCH_ZERO=1` (`live.rs`): owner vkback (greenfield/main); reason: finding the op that
+//! `VKB_WATCH=<addr hex>:<len hex>[,...]` (may be empty), with `VKB_WATCH_BIND=1` ([`bind`]): owner vkback (greenfield/main); reason: finding the op that
 //! writes (or should write) a range, as for the mesh records in w18-w25 and the structure headers
 //! of struct-writer; remove once per-draw diffs against the D3D12 path (rule 8) do this, or when
 //! the world renders and nobody used them for a month.
