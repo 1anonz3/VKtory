@@ -736,10 +736,7 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** no handling for formats, values or callers that cannot occur (AGENTS.md "Less code wins", existing
   code too); where the case is impossible, it fails loudly instead.
 - **Known (sweep 2026-12-01):**
-  - Format arms no producer reaches (every image format comes from `fmt::dxgi`): 9 arms in `fmt.rs`
-    `is_vk_integer` (B8G8R8A8_UINT/SINT, A8B8G8R8_UINT/SINT, A2B10G10R10_SINT, A2R10G10B10_UINT/SINT, R64_UINT/SINT),
-    7 in `clear.rs` `color_value` (3-channel 8/16-bit, A2R10G10B10_UINT, B8G8R8A8_UINT), A8B8G8R8_SRGB in `fmt.rs`
-    `linear_of` (its "93 -> 88" doc is wrong) and in `present/scale.rs:81`.
+  - ~~Format arms no producer reaches~~ removed by #83.
   - Items with no caller: `zero_range` (`lib.rs:1907`), trait `GpuMemory` (`frame/src/backend.rs:168`),
     `Warm::is_known`, `vicrec` `Entry::is_draw`, `umem` `Memory::lookup_table`, the `_unused` stub (`lib.rs:4244`),
     the unread `_sample` parameter of `view_for`.
