@@ -76,7 +76,7 @@ mod watch;
 mod coherent;
 mod dualsrc;
 mod valdump;
-mod clampreport;
+mod clampreport; mod tlcap;
 use twin::{DepthTwin, PLANE_DEPTH, PLANE_STENCIL, PLANES};
 mod listrec;
 mod sync;
@@ -241,7 +241,7 @@ struct Heap {
     count: u32,
 }
 
-enum DrawCall {
+#[derive(Debug)] enum DrawCall {
     Draw { vertex_count: u32, instance_count: u32, start_vertex: u32, start_instance: u32 },
     Indexed { index_count: u32, instance_count: u32, start_index: u32, base_vertex: i32, start_instance: u32 },
     Mesh { x: u32, y: u32, z: u32 },
@@ -2637,7 +2637,7 @@ impl VulkanBackend {
     }
 
     fn draw_call_inner(&mut self, call: DrawCall) {
-        let call_kind_mesh = matches!(call, DrawCall::Mesh { .. } | DrawCall::Indirect { kind: IndirectKind::DispatchMesh, .. });
+        let call_kind_mesh = matches!(call, DrawCall::Mesh { .. } | DrawCall::Indirect { kind: IndirectKind::DispatchMesh, .. }); crate::tlcap::call(&call);
         let Some(cb) = self.cb else { return };
         let id = self.rec.cur_pipeline;
         if self.skip_listed(id) {
@@ -3392,19 +3392,19 @@ impl Backend for VulkanBackend {
             B::Transition { before, after, .. } if read_only(before) && read_only(after) => false,
             _ => true,
         });
-        self.sync_stats.title_barriers += 1;
+        self.sync_stats.title_barriers += 1; self.tlcap_barrier(b);
         if needed {
             self.need_barrier = true;
         } else {
             self.sync_stats.title_barriers_skipped += 1;
         }
     }
-    fn barrier_groups(&mut self, _g: &[frame::d3d::BarrierGroup]) {
-        self.need_barrier = true;
+    fn barrier_groups(&mut self, g: &[frame::d3d::BarrierGroup]) {
+        self.need_barrier = true; self.tlcap_groups(g);
         self.sync_stats.title_barriers += 1;
     }
     fn sync(&mut self, _a: u32, _b: u32, _c: u64, _d: u64) {
-        self.need_barrier = true;
+        self.need_barrier = true; self.tlcap_groups(&[]);
         self.sync_stats.title_syncs += 1;
     }
     fn write_view(&mut self, v: &SlotView) {
@@ -3886,7 +3886,7 @@ impl Backend for VulkanBackend {
         }
         // Live never reads the issues per list (the replay report that did is gone; the non-live branch
         // goes with the other `live == false` paths, TASKS "Retire the file-capture toolchain").
-        let issues = if self.live { BTreeMap::new() } else { self.issues.iter().map(|(k, v)| (k.clone(), v.n)).collect() };
+        let issues = if self.live { BTreeMap::new() } else { self.issues.iter().map(|(k, v)| (k.to_owned(), v.n)).collect() };
         self.list_start = (self.dispatches, self.draws, self.indirects, issues);
         // Taped for the recording threads in live batches (tape.rs); per-op mode submits real ones itself.
         self.vk.list_taping.set(self.vk.taping(self.live && self.batch && !self.qstats && self.submitter.is_some()));
@@ -3910,7 +3910,7 @@ impl Backend for VulkanBackend {
         }
     }
     fn end_list(&mut self, _list: Id) {
-        self.twins_to_depth();
+        self.tlcap_list_end(); self.twins_to_depth();
         self.textures_back();
         let (d0, w0, i0, ref is0) = self.list_start;
         if let Some(st) = self.status.last_mut() {
@@ -3920,7 +3920,7 @@ impl Backend for VulkanBackend {
             for (k, v) in self.issues.iter().filter(|_| !self.live) {
                 let d = v.n - is0.get(k).copied().unwrap_or(0);
                 if d > 0 {
-                    st.issues.insert(k.clone(), d);
+                    st.issues.insert(k.to_owned(), d);
                 }
             }
         }
