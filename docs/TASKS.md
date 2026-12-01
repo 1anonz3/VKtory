@@ -945,7 +945,8 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   stays black there and in the prison cell, audio playing. F9 at the café start (Series S): in that window the
   present waited 1,230 ms for the remapper, the submit thread 1,574 ms on umem's bind lock (`umem/src/binds.rs:480`,
   81 waits) and 1,805 ms in vkQueueSubmit with the bind flush; 11,535 placed images made. So it is the Series S
-  version on this card, not the scene. Not known yet: whether black and hang share a cause, and whether the
+  version on this card, not the scene. **Second card (issue #75, a2a073a era):** RX 9060 XT (RDNA4), the same:
+  Series S black, Series X renders with minor issues. Not known yet: whether black and hang share a cause, and whether the
   reference card shows the black scenes (its Series S runs since the #75 fix were 120 s boat and prison starts).
 - **Start:** an F9 mark while it is black (`vkback mark`, the stats window after it); the hang's devcoredump ring
   and IB sections; "Rare device loss on a command buffer page" above for the fault-side tools.
