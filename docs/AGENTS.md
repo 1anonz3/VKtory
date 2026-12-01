@@ -209,6 +209,9 @@ the platform layer, not emulation.
     needed a merge to undo one). Say in the pull request which item or list line your change fixes.
     Anything known to be incorrect (a loud error that fires, a wrong value, a gap) has a docs/TASKS.md item
     or an open issue that names it by its searchable text; a learning explains it but does not own it.
+    Deliberate is not correct: a counted deviation from what the console shows (a slot left null for frames
+    and retried, a texture without contents, a write held back) is known incorrect even when the code does it
+    on purpose as a workaround, so it needs an owner too and is never "by design".
     Before you design around a limit, check that the limit is real in today's code.
 
 30. **A change to code that talks to Vulkan passes a validation run with no new errors.** This covers every
