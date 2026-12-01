@@ -16,6 +16,8 @@ Ground rules that apply to every item:
   logged error (see "Loud-fail counters" below). No silent fallbacks.
 - **A bug item names the commit it was seen on** (`Seen on:`). Before working on it, retest on current main:
   a later fix may already have removed it.
+- **Regressions first.** An item marked **Regression** (worked on an earlier commit, broken or slower now) comes
+  before every other item (AGENTS.md rule 37).
 
 ---
 
@@ -950,7 +952,7 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### Linear textures no longer in place
+### Linear textures no longer in place (Regression, since #30)
 - **Goal:** linear textures are bound over their title memory again (no fill, no copy) wherever the console's
   layout matches, with a valid bind.
 - **Known (issue #121, Seen on: cab86d1, RX 9070 XT, house walk 180 s):** `linear texture in place: DMA-BUF image
