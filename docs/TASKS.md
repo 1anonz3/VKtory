@@ -972,8 +972,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `docs/learnings/vram-3.md`.
 
 ### Save calls on the title thread
-- **Goal:** the save submit no longer blocks the title thread (~72 ms per save today); async queue termination and
-  per-callback threads behave as on the console.
+- **Goal:** async queue termination and per-callback threads behave as on the console.
+- **Known:** the save submit runs off the title thread (#118: it blocked ~72 ms per save), one thread per call,
+  applied in call order (`SubmitTurn`).
 - **Start:** `crates/victory-hle/src/modules/xgamesave.rs`, `crates/victory-hle/src/modules/xasync.rs`;
   `docs/learnings/save.md`.
 
