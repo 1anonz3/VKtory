@@ -477,6 +477,13 @@ to translate or compile new shaders are exempt and reported separately.
     uncommitted title memory.
   - "pipeline with a program whose lane branches stayed per lane": owned by "Wave-wide regions with per-path
     descriptors" below.
+- **Guarded, never fired:** "label write into memory umem does not back (dropped)" (`landing.rs` `write_label`): a
+  bottom-of-pipe label write into memory umem does not back. Never seen in our runs, so it stays a loud error. On
+  the console the GPU writes it and the title polls the value; if a run ever shows it, the console behaviour to
+  reproduce is a deferred write: record (address, value, timeline serial) and apply it from a worker once the serial
+  completes, with a counted timeout. Prior art: XCL `hle/d3d12x/cpu_writes.rs` (per-queue fence, writes applied in
+  submission order; without it a title there hung after its second frame). Re-implement with umem's timeline, not
+  their D3D12 shape (issue #72). Seen on: 541713298 (main, read).
 - **Start:** `greenfield/umem/src/loud.rs`, `crates/victory-hle/src/loud.rs`, `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/loud-fail.md`.
 
