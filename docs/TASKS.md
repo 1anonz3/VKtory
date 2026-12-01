@@ -548,6 +548,16 @@ to translate or compile new shaders are exempt and reported separately.
   checked whether this happens.
 - **Start:** `crates/victory-gpu/src/descriptor/`, `greenfield/vkback/src/descjob.rs`.
 
+### Group barriers are decoded by hand-counted offsets and lose their Flags
+- **Goal:** `frame::d3d::GroupBarrier::parse` decodes each barrier from the recorded layout by named fields (rule 7),
+  every word kept, so the renderer sees what the title asked for.
+- **Known (Seen on: 816f48b23, rtinplace 2026-12-01, code read):** the parser reads by hand-counted offsets and drops
+  the barrier's Flags word. Render targets in place need it: an enhanced texture barrier's flags (e.g. discard) decide
+  whether the first use after another target is an UNDEFINED transition (vkd3d-proton command.c). Today
+  `barrier_groups` only sets `need_barrier`.
+- **Start:** `greenfield/frame/src/d3d.rs` (`GroupBarrier::parse`), the recorder's layout for the call; then
+  `vkback/src/lib.rs` `barrier_groups`.
+
 ### Destroy order
 - **Goal:** no list reads a slot naming a resource vkback already destroyed.
 - **Known:** 1-2 hits a run (one destroyed 38 ms earlier in the same frame). Either stale table entries the shaders
@@ -1080,9 +1090,19 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   barrier); their writes are order-independent; ForcedSampleCount 0, conservative raster made, the area does not
   clip. Tile masks between frames change little in a still shot (a one-frame flip next to a face). Nothing wrong
   is shown in the pass itself, and the 640x360 pass's image is not identified yet.
-- **Start:** a maintainer F9 mark with `VKB_TLCAP=1` at the moment the face shadow flickers (the VKB_TLCAP tool on branch greenfield/flickercap, "Target-less
-  draws over 3 frames"), then the tiles over the face across the 3 frames, and the pass's inputs (per-tile depth range,
-  volume list) and readers.
+- **The symptom's shape (maintainer, 2026-12-01):** not a per-frame alternation: about one frame in 30 shows the face
+  without its shadows, the frames around it are right (issue #135: 5-7 of 40 frames, same shape).
+- **Maintainer F9 marks 1-3 (boat cutscene, 2026-12-01, same tool): inconclusive.** Each mark records 3 frames, so with a
+  dropout in ~1 of 30 frames the bad frame was most likely not among them. In those frames nothing in the
+  target-less passes or their direct readers differs over the face (changed texels face vs elsewhere: tile flags
+  0.0% vs 0.4%; the D16S8 depth a reader writes 7.5% vs 6.0%, A-B-A 1.1% vs 0.9%: camera jitter). The 640x360 pass's
+  image stays zero.
+- **Start:** a recording that spans the dropout: per frame over ~64 frames, a cheap summary (hash, or mean per
+  region over the face) of the target-less passes' images, the shadow maps and the shown image, without full copies;
+  find the frame where the shown image loses the shadow and see which stage's output already differs in that frame.
+  Then full copies (the tlcap tool) or a pixel history (pixprobe) armed at that stage. Candidates: the tile pass
+  missing work in one frame, the shadow map not drawn or not finished before it is read in that frame (a missing
+  wait between queues), or the temporal resolve.
 
 ### Image stores are float-typed whatever the view's format
 - **Goal:** a console image store reaches the image as the console writes it, in a shader image type that matches the
@@ -1121,11 +1141,19 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   images (2,672 MB) fit the title's data planes by size; 518 (1,369 MB) need more on RADV (console metadata planes
   not modelled); alignment and contiguity within one umem chunk not measured. Learning: memory-placement.md
   "Title memory under GPU-written images is backed twice".
-- **Needs:** aliasing as Vulkan allows it: the first use after another target used the memory is a transition from
-  UNDEFINED or a clear, with DCC/HTILE initialised; the 58 MB in GTT would render from GTT.
-- **Start:** the census (`vkback/src/rtsize.rs`), add RADV's alignment per image (a `VkMemoryRequirements` query:
-  rule 35's validation run then applies); `imgmake.rs` (`make_linear_in_place` binds linear textures in place
-  already, the model), `arena.rs`.
+- **Progress (rtinplace, 2026-12-01, branch greenfield/rtinplace, not merged):** umem chunks are plain memory now and
+  the title's CPU views mmap RADV's DRM fd (3273b3716; exported memory makes RADV require a dedicated allocation and
+  drop DCC/HTILE for every optimal image). In-place census (Seen on: 3273b3716, house and boat, `UMEM_MEMREPORT=1`):
+  fit colour 606 (1,647 MB), depth 1; not: size colour 167 (700 MB) + depth 351 (668 MB: HTILE past the title's data
+  plane), one-chunk run colour 63 (1,025 MB), alignment 0, no memory 0. Hand-off with the stage-2 design:
+  <scratch>/rtinplace/handoff.md.
+- **Needs:** aliasing as vkd3d-proton does it: an enhanced texture barrier with LayoutBefore UNDEFINED becomes an
+  UNDEFINED transition (metadata initialised); legacy aliasing barriers defer it to the activating full clear / copy /
+  discard (command.c); the 58 MB in GTT would render from GTT. Depth needs the console's metadata planes checked;
+  targets over two chunks need umem to back the range in one run.
+- **Start:** `vkback/src/imgmake.rs` `make_image` (bind via `umem::Memory::memory_of` as `make_linear_in_place`; the
+  census `rtsize.rs` `in_place_fit` has the checks), `lib.rs` `barrier_groups` (today only `need_barrier`), texback
+  kinds stay out of place.
 
 ### Targets of one description over the same memory are separate images
 - **Goal:** two GPU-written textures with the same description over the same physical title memory show the same
@@ -1203,6 +1231,23 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   one shared heap size (victory-shader constant asserted equal to vkback's `HEAP_SLOTS`) with one real null slot per
   binding.
 - **Start:** `crates/victory-shader/src/emit/shader.rs` (`view_heap_limit`, `raw_views`), `greenfield/vkback/src/layout.rs`.
+
+### Wine's first thread stacks lie inside the title window
+- **Goal:** no Wine or host allocation lies in the title window, and a title address that is neither umem's nor
+  a view's is a counted, loud error wherever it is read, never a read of host memory.
+- **Known (Seen on: 5930321, RX 7900 XTX, GE-Proton 11-14, issue #140):** Wine puts its first two thread stacks
+  (1 MiB each: the main thread's from `__wine_main`, and one `NtCreateThreadEx` makes at process start) at
+  `[0x1_0000_0000, 0x1_0020_0000)`, where victory-hle `xmem::address_range` starts the title window (`1 << 32`). The
+  title's first umem mapping lands 2 MiB higher. The title still names addresses there: vkback logs "buffer view
+  over memory umem does not back (CPU memory, null): SRV 0x100000000 len 320", and a texture filled from title
+  memory starts at 0x1_0000_0000, so it reads a Wine stack as title data. vkback's live guards made those stacks
+  read-only and the process died (issue #139; PR #141, under review, makes the guards take title memory only and
+  count the rest in `LIVE_NOT_TITLE`).
+- **Open:** what the console has at the bottom of the title window and whether the title expects its first
+  allocation there (the addresses it names suggest it computes them from that base); where the loader can reserve
+  the whole window before Wine makes its first threads.
+- **Start:** `crates/victory-hle/src/modules/xmem.rs` (`address_range`), the loader's start-up before the first
+  thread; `docs/learnings/wine-unixlib.md`, "Live guards on Wine thread stacks".
 
 ### Renderer failure handling
 - **Goal:** a stopped renderer ends the process with the reason in the log and the exit code, instead of leaving the
