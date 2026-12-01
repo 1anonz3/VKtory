@@ -630,6 +630,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known:** ranking by GPU ms x code-size ratio: ray binning (3.1x, 339 loops), BVH refit (4.9x), distant shadow
   trace (122 spilled registers), BVH copy (6.9x), screen-probe trace (3.5x). Uniform root-buffer accesses are
   lowered as per-lane lookups.
+  **Lead from issue #9 (another code base's translation, RGP, prison cell, RX 9070; not measured here):** the
+  character skinning compute programs (`CS_PedStandardSkinning_*` and `CSComputeSkinning*`, suffixes `15f19d85`,
+  `1c34db0a`) run small dispatches (4-17 groups of 32 threads) for 300-360 us each at 96 VGPRs, and the costliest
+  single event there is a `DispatchIndirect` at 168 VGPRs in the title's CopyBatch region. Our ranking has no
+  skinning program in its top 10: check where `15f19d85` and `1c34db0a` land in `rank.md` and in a gpuprof prison frame.
 - **Start:** `greenfield/tools/xlcost/`, `crates/victory-shader/src/emit/lower.rs`, `crates/victory-shader/src/spill.rs`;
   `docs/learnings/xlcost.md`.
 
