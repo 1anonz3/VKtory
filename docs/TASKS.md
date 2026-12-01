@@ -869,6 +869,14 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** a clean test run.
 - **Known:** a victory-hle save-game link-limit test needs an NTFS temp folder; an xmem test is flaky (failed 1 of
   2); the victory-gpu root-signature tests (see Slim victory-gpu).
+  **The flaky xmem test found a real bug (issue/PR #109):** in `a_title_thread_goes_on_using_the_rest_of_a_view` a
+  title thread increments a counter on page 0 of a view while pages 3, 2, 1 are unmapped and mapped again; about 1 run
+  in 10 the thread reads an *older* value of its own counter (exact-equality assertion fails with a stale read; the
+  other flake, `stop` set before the thread started, is a test race and fixed in #109). An older value means a write
+  to page 0 was lost while other pages of the same view were remapped. On the console the page is never given up
+  (the test's own doc), so this is title memory losing a write: likely the remap rebuilds or copies the view's
+  mapping instead of touching only the remapped pages. Rule 32: find and fix it; the assertion stays exact.
+  Start: `crates/victory-hle/src/modules/xmem.rs` (`XMemMapPhysicalPages` with a null page list on part of a view).
 - **Start:** `crates/victory-hle/src/modules/xgamesave.rs`, `crates/victory-hle/src/modules/xmem.rs`.
 
 ---
