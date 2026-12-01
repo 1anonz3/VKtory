@@ -1080,16 +1080,19 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   barrier); their writes are order-independent; ForcedSampleCount 0, conservative raster made, the area does not
   clip. Tile masks between frames change little in a still shot (a one-frame flip next to a face). Nothing wrong
   is shown in the pass itself, and the 640x360 pass's image is not identified yet.
-- **Measured at the flicker (maintainer F9 marks 1-3, boat cutscene, 2026-12-01, same tool):** nothing in the target-less
-  passes or their direct readers singles out the flickering face. Changed texels frame to frame, face vs elsewhere:
-  tile flags 0.0% vs 0.4% (never A-B-A); the D16S8 depth a reader writes 7.5% vs 6.0%, A-B-A 1.1% vs 0.9%; R32_UINT
-  320x180 11.4% vs 10.2%. A uniform 1-2% A-B-A is what sub-pixel jitter does to depth and depth-derived masks; the
-  80x45 per-tile depth range drifts with the jitter; the 640x360 pass's image stays zero. So the flicker is
-  downstream: the shading that uses the tile lists, the shadow sampling, or the temporal resolve.
-- **Start:** one user-driven run at the flicker: `echo 8 > <run>/shot.req` (8 consecutive shown frames), find face
-  pixels that flip A-B-A in the final image; a pixel history (pixprobe, `<run>/shot.probe`, `hist.py`) of one such
-  pixel names the op that writes the alternating value; then record that op's inputs and output over 3 frames (the
-  tlcap tool armed by pipeline instead of target-less draws).
+- **The symptom's shape (maintainer, 2026-12-01):** not a per-frame alternation: about one frame in 30 shows the face
+  without its shadows, the frames around it are right (issue #135: 5-7 of 40 frames, same shape).
+- **Maintainer F9 marks 1-3 (boat cutscene, 2026-12-01, same tool): inconclusive.** Each mark records 3 frames, so with a
+  dropout in ~1 of 30 frames the bad frame was most likely not among them. In those frames nothing in the
+  target-less passes or their direct readers differs over the face (changed texels face vs elsewhere: tile flags
+  0.0% vs 0.4%; the D16S8 depth a reader writes 7.5% vs 6.0%, A-B-A 1.1% vs 0.9%: camera jitter). The 640x360 pass's
+  image stays zero.
+- **Start:** a recording that spans the dropout: per frame over ~64 frames, a cheap summary (hash, or mean per
+  region over the face) of the target-less passes' images, the shadow maps and the shown image, without full copies;
+  find the frame where the shown image loses the shadow and see which stage's output already differs in that frame.
+  Then full copies (the tlcap tool) or a pixel history (pixprobe) armed at that stage. Candidates: the tile pass
+  missing work in one frame, the shadow map not drawn or not finished before it is read in that frame (a missing
+  wait between queues), or the temporal resolve.
 
 ### Image stores are float-typed whatever the view's format
 - **Goal:** a console image store reaches the image as the console writes it, in a shader image type that matches the
