@@ -305,9 +305,6 @@ to translate or compile new shaders are exempt and reported separately.
     (`VkGraphicsPipelineCreateInfo-layout-01688`, `VkComputePipelineCreateInfo-layout-01687`,
     `VkRayTracingPipelineCreateInfoKHR-layout-03428`); owner "Descriptor heap as one array, not seven typed ones".
   - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
-  - Sparse binds: umem binds DMA-BUF-exported chunks into the sparse window buffers, which are created without
-    `VkExternalMemoryBufferCreateInfo` (`VkSparseMemoryBind-memory-02730`, issue #42; the cause is in the code on
-    73ee0ab). Seen on: bb34500 (contributor build).
   - A colour attachment whose view format differs from the pipeline's (`B10G11R11_UFLOAT` view, `A2B10G10R10_UNORM`
     pipeline: `vkCmdDraw-dynamicRenderingUnusedAttachments-08910`) and a 2560x1440 render area over a 1280x720 view
     (`VkRenderingInfo-pNext-06079`, `-06080`), issue #37. Seen on: 73ee0ab (RX 6800 XT, not the house scene);
