@@ -387,10 +387,18 @@ to translate or compile new shaders are exempt and reported separately.
   differently typed variables on one set/binding are valid descriptor aliasing in Vulkan when each statically used
   one matches the binding's (mutable) type list. If that holds here, the port needs only the remapper's binding
   constants pointed at the one binding, not a lowering change; proof first: one shader with two aliased types under
-  validation. **Design decision open (the maintainer's), before any code.**
+  validation. **Proof done (issue #57 comment, PR #68 tests):** a sampled image and a storage buffer on one
+  `MUTABLE` binding pass `spirv-val --target-env vulkan1.3` and pipeline creation under validation with an empty
+  log, so aliasing holds on RADV + dxil-spirv and the translator is no longer a blocker: the port is the remapper's
+  binding constants plus the backend. **Design decision open (the maintainer's), before any code.**
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
+- **The remapper's RTAS binding:** dxil-probe maps heap ray-tracing acceleration structures to set 0 binding 7
+  (`probe.cpp`, `B_RTAS = 7`), but the layout declares bindings 0-6 only, so a shader that used one would name a
+  binding the pipeline layout lacks (issue #71). None does today: the title's ray tracing walks its own BVH as
+  buffers, and structure views are nulled (`bufview.rs`). Make a heap RTAS handle a loud dxil-probe failure (rule
+  32) and drop `B_RTAS`; folds into the one-array port if that lands first. Seen on: f87126a14 (main, read).
 - **Start:** `greenfield/vkback/src/layout.rs`, `desc_counts` (`lib.rs`), `descjob.rs`; vkd3d-proton's
   mutable-descriptor setup (`device.c`, `resource.c`).
 
