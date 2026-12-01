@@ -388,11 +388,6 @@ to translate or compile new shaders are exempt and reported separately.
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
-- **The remapper's RTAS binding:** dxil-probe maps heap ray-tracing acceleration structures to set 0 binding 7
-  (`probe.cpp`, `B_RTAS = 7`), but the layout declares bindings 0-6 only, so a shader that used one would name a
-  binding the pipeline layout lacks (issue #71). None does today: the title's ray tracing walks its own BVH as
-  buffers, and structure views are nulled (`bufview.rs`). Make a heap RTAS handle a loud dxil-probe failure (rule
-  32) and drop `B_RTAS`; folds into the one-array port if that lands first. Seen on: f87126a14 (main, read).
 - **Start:** `greenfield/vkback/src/layout.rs`, `desc_counts` (`lib.rs`), `descjob.rs`; vkd3d-proton's
   mutable-descriptor setup (`device.c`, `resource.c`).
 
