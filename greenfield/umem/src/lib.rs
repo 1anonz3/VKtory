@@ -30,6 +30,11 @@ pub const KIB: u64 = 1 << 10;
 pub const MIB: u64 = 1 << 20;
 pub const GIB: u64 = 1 << 30;
 
+/// `VK_KHR_compute_shader_derivatives`: the title's compute and mesh programs declare its SPIR-V
+/// capability/extension, so the device has to enable it. ash 0.38 names only the NV extension; its
+/// feature struct is the KHR one (same two booleans, same sType: KHR promoted it unchanged).
+pub const KHR_COMPUTE_SHADER_DERIVATIVES: &std::ffi::CStr = c"VK_KHR_compute_shader_derivatives";
+
 /// Where memory lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -544,6 +549,7 @@ impl Memory {
                 let mut depth_clip = vk::PhysicalDeviceDepthClipEnableFeaturesEXT::default();
                 let mut border = vk::PhysicalDeviceCustomBorderColorFeaturesEXT::default();
                 let mut image64 = vk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT::default();
+                let mut deriv = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
                 let mut exts = exts.clone();
                 let mut g2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut g11).push_next(&mut g12).push_next(&mut g13);
                 if has(ash::ext::mesh_shader::NAME) { exts.push(ash::ext::mesh_shader::NAME.as_ptr()); g2 = g2.push_next(&mut mesh); }
@@ -584,6 +590,10 @@ impl Memory {
                 if has(ash::ext::custom_border_color::NAME) { exts.push(ash::ext::custom_border_color::NAME.as_ptr()); g2 = g2.push_next(&mut border); }
                 // 64-bit atomics on image storage: translated programs use them (VUID-RuntimeSpirv-None-06288).
                 if has(ash::ext::shader_image_atomic_int64::NAME) { exts.push(ash::ext::shader_image_atomic_int64::NAME.as_ptr()); g2 = g2.push_next(&mut image64); }
+                // Compute shader derivatives (OpDPdx/OpDPdy and the group variants in the title's compute
+                // and mesh programs): VUID-VkShaderModuleCreateInfo-pCode-08740/-08742 and
+                // RuntimeSpirv-meshAndTaskShaderDerivatives-10153 without the KHR feature.
+                if has(KHR_COMPUTE_SHADER_DERIVATIVES) { exts.push(KHR_COMPUTE_SHADER_DERIVATIVES.as_ptr()); g2 = g2.push_next(&mut deriv); }
                 // Every queried feature stays on, robustBufferAccess included: robustBufferAccess2 requires it
                 // (VUID-VkPhysicalDeviceRobustness2FeaturesEXT-robustBufferAccess2-04000), and vkd3d-proton
                 // enables both (device.c:2625 requires robustness2; it never turns robustBufferAccess off).
