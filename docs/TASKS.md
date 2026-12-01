@@ -843,8 +843,8 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 
 ### Failing and flaky tests
 - **Goal:** a clean test run.
-- **Known:** a victory-hle save-game link-limit test needs an NTFS temp folder; an xmem test is flaky (failed 1 of
-  2); the victory-gpu root-signature tests (see Slim victory-gpu).
+- **Known:** an xmem test is flaky (failed 1 of 2; the save-game link test runs anywhere since #105); the victory-gpu
+  root-signature tests (see Slim victory-gpu).
   **The flaky xmem test found a real bug (issue/PR #109):** in `a_title_thread_goes_on_using_the_rest_of_a_view` a
   title thread increments a counter on page 0 of a view while pages 3, 2, 1 are unmapped and mapped again; about 1 run
   in 10 the thread reads an *older* value of its own counter (exact-equality assertion fails with a stale read; the
