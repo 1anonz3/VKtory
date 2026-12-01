@@ -24,6 +24,22 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+#[cfg(test)]
+thread_local! {
+    /// Test hook: make `hard_link` fail on this thread, so the copy fallback runs on any filesystem
+    /// (NTFS's 1024-link limit is only one way to reach that failure). Per thread: tests run in parallel.
+    static FAIL_LINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `std::fs::hard_link`, except where a test made it fail (`FAIL_LINK`).
+fn hard_link(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if FAIL_LINK.with(|f| f.get()) {
+        return Err(std::io::Error::other("hard link failure injected by a test"));
+    }
+    std::fs::hard_link(from, to)
+}
+
 use super::xasync::{self, AsyncBlock, E_INVALIDARG};
 use super::xgameruntime::{
     Guid, HRESULT, Interface, Methods, Object, S_OK, add_ref, missing, put, text,
@@ -294,7 +310,7 @@ fn commit(
             Source::Data(data) => write(path, data)?,
             // Files are never changed in place, so sharing one is safe.
             Source::Kept(from) => {
-                std::fs::hard_link(from, &path).or_else(|_| write(path, &std::fs::read(from)?))?
+                hard_link(from, &path).or_else(|_| write(path, &std::fs::read(from)?))?
             }
         }
         step();
@@ -1204,35 +1220,24 @@ mod tests {
         }
     }
 
-    /// A kept blob that cannot be hard-linked (NTFS allows 1024 links to a
-    /// file) is copied into the new version with its exact bytes.
-    #[cfg(windows)]
+    /// A kept blob that cannot be hard-linked is copied into the new version with its exact bytes.
+    /// The failure is injected, so this runs on any filesystem (no NTFS 1024-link limit needed).
     #[test]
-    fn a_kept_blob_past_the_link_limit_is_copied() {
+    fn a_kept_blob_that_cannot_be_linked_is_copied() {
         let dir = tempfile::tempdir().unwrap();
-        let links = tempfile::tempdir().unwrap();
         let root = dir.path();
-        assert_eq!(
-            update(root, "one", &[("a", Some("old a")), ("b", Some("old b"))]),
-            S_OK
-        );
-        const NTFS: &str = "the temp folder must be on NTFS, which allows 1024 links to a file";
+        assert_eq!(update(root, "one", &[("a", Some("old a")), ("b", Some("old b"))]), S_OK);
         let old_b = container_dir(root, "Slot").join("v1").join("1");
-        for i in 0..1023 {
-            std::fs::hard_link(&old_b, links.path().join(i.to_string())).expect(NTFS);
-        }
-        let full = std::fs::hard_link(&old_b, links.path().join("full")).expect_err(NTFS);
-        assert_eq!(full.kind(), std::io::ErrorKind::TooManyLinks, "{NTFS}");
 
+        super::FAIL_LINK.with(|f| f.set(true));
         assert_eq!(update(root, "two", &[("a", Some("new a"))]), S_OK);
+        super::FAIL_LINK.with(|f| f.set(false));
 
-        let new = (
-            "two".into(),
-            vec![("a".into(), "new a".into()), ("b".into(), "old b".into())],
-        );
-        assert_eq!(state(root), Some(new));
+        let want = ("two".into(), vec![("a".into(), "new a".into()), ("b".into(), "old b".into())]);
+        assert_eq!(state(root), Some(want));
         assert!(!old_b.exists());
-        assert_eq!(std::fs::read(links.path().join("0")).unwrap(), b"old b");
+        let copied = container_dir(root, "Slot").join("v2").join("1");
+        assert_eq!(std::fs::read(&copied).unwrap(), b"old b");
     }
 
     #[test]
