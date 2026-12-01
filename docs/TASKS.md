@@ -1053,7 +1053,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   face flicker in the cutscene. Not a regression: a build bisect (2026-12-01) found the flicker already in the first
   build that draws this shadow at all, #19 (2673964, "a targetless draw renders over the device's largest
   framebuffer"); builds before #19 draw no shadow there. So the shadow pass has rendered this shadow wrong since it
-  first became visible. Suspects follow from #19: what the targetless draw writes and over which area (the
+  first became visible. **Also in free roam (issue #135, Seen on: 5b32ce3 and 69ea30b, contributor builds on 31c20c7 /
+  7c7bba5 with local changes outside the shadow pass, RX 9070 XT):** a large static shadow on a floor at night
+  drops out or darkens in 5-7 of 40 consecutive frames, always at the same spot, also while standing still: the
+  same symptom without camera or character motion. Suspects follow from #19: what the targetless draw writes and over which area (the
   device's largest framebuffer vs the console's own extent for that pass), and what reads its result.
 - **Start:** one RenderDoc capture of a frame with the wrong shadow (`docs/tools.md` "RenderDoc frame capture"):
   the targetless draws of the shadow pass, their viewport/scissor and render area, and the consecutive frames'
