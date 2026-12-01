@@ -548,6 +548,16 @@ to translate or compile new shaders are exempt and reported separately.
   checked whether this happens.
 - **Start:** `crates/victory-gpu/src/descriptor/`, `greenfield/vkback/src/descjob.rs`.
 
+### Group barriers are decoded by hand-counted offsets and lose their Flags
+- **Goal:** `frame::d3d::GroupBarrier::parse` decodes each barrier from the recorded layout by named fields (rule 7),
+  every word kept, so the renderer sees what the title asked for.
+- **Known (Seen on: 816f48b23, rtinplace 2026-12-01, code read):** the parser reads by hand-counted offsets and drops
+  the barrier's Flags word. Render targets in place need it: an enhanced texture barrier's flags (e.g. discard) decide
+  whether the first use after another target is an UNDEFINED transition (vkd3d-proton command.c). Today
+  `barrier_groups` only sets `need_barrier`.
+- **Start:** `greenfield/frame/src/d3d.rs` (`GroupBarrier::parse`), the recorder's layout for the call; then
+  `vkback/src/lib.rs` `barrier_groups`.
+
 ### Destroy order
 - **Goal:** no list reads a slot naming a resource vkback already destroyed.
 - **Known:** 1-2 hits a run (one destroyed 38 ms earlier in the same frame). Either stale table entries the shaders
