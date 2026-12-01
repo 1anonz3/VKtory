@@ -1111,6 +1111,13 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   is shown in the pass itself, and the 640x360 pass's image is not identified yet.
 - **The symptom's shape (maintainer, 2026-12-01):** not a per-frame alternation: about one frame in 30 shows the face
   without its shadows, the frames around it are right (issue #135: 5-7 of 40 frames, same shape).
+- **Caught (look-back capture, branch greenfield/flickercap 7048e104c, maintainer F9 run 2026-12-01, boat cutscene, mark 2):**
+  in the last frames before the press (title presents 1658-1661) whole regions of the scene change brightness for
+  one frame at a time (25, 17, 26 of 480 screen blocks, by about 11-12 levels), the lit frames looking like the scene
+  without its shadows. The target-less passes' images barely change at those presents (2-10 texels of the 80x45 tile
+  flags, the same as in quiet frames), so those passes are not what drops: the cause is downstream (the shadow maps,
+  the shading that reads them, or the temporal resolve). Next: add the shadow map(s) the scene's shading reads to the
+  look-back stage ring and see whether they are empty or unfinished in the lit frames.
 - **Maintainer F9 marks 1-3 (boat cutscene, 2026-12-01, same tool): inconclusive.** Each mark records 3 frames, so with a
   dropout in ~1 of 30 frames the bad frame was most likely not among them. In those frames nothing in the
   target-less passes or their direct readers differs over the face (changed texels face vs elsewhere: tile flags
