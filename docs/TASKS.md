@@ -955,6 +955,19 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
+### Reads of pages while their remap is under way
+- **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
+  queues' work stay allowed (the console does not order them against it either).
+- **Known (Seen on: b129dd461, house validation runs):** `vkback/src/maporder.rs` `check` counts every title address
+  vkback resolves (fills, buffer views, copies, labels, indirect arguments) that lies in a page of a remap released
+  to the remapper and not yet done: "reads while a remap was under way" (vvl-pr127: 972; the linear-inplace fix
+  run: 4,129; runs before PR 30: ~800). Its own comment: legal for other queues' work, a race for the remap's own
+  queue's slot reads (they come at its Execute, before the held parts run). The counter does not tell the two apart,
+  so how many are races is not known.
+- **Start:** split the count by queue (the remap's own vs others), then make the own-queue slot reads wait for the
+  remap or come after it. `greenfield/vkback/src/maporder.rs` (`check`, `release_and_wait`), `live.rs`
+  (`remap_reached`, `held`); `docs/learnings/map-order.md`.
+
 ### Linear textures no longer in place (Regression, since #30)
 - **Goal:** linear textures are bound over their title memory again (no fill, no copy) wherever the console's
   layout matches, with a valid bind.
