@@ -1018,6 +1018,18 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/texcheck.rs`, `imgmake.rs` (`make_linear_in_place`); find why the pass
   stops the renderer (a wait on its own submission?), then run it in the house and boat scenes.
 
+### Linear textures not bound in place: count the reasons
+- **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one
+  whose reason is ours rather than the device's.
+- **Known (Seen on: main after #121's fix, RX 9070 XT, house validation run):** "tiling: linear" 20,995, in place
+  12,556; the other ~8,400 take a copy. `imgmake.rs` `make_linear_in_place` returns early, without counting why, for:
+  not 2D; render target, depth or MSAA; more than one mip or layer; depth or BC formats; source not title memory;
+  title bytes shorter than pitch x height; no umem memory at the address; format features or the external-image
+  query refusing. Some are Vulkan's limits on linear images (BC, often mips and layers on a given driver), some are
+  ours. Every copy costs arena memory and a texture refresh when the title rewrites it.
+- **Start:** one counter per early return in `make_linear_in_place`, shown with "tiling: linear" (`fill.rs`
+  `count_tiling`); one house and one boat run; then a task per reason worth lifting.
+
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
 - **Known (issue #75 comments, Seen on: 1fab7d5 and dfb18d9):** RX 6650 XT (RDNA2, 8 GB), Series S version. The
