@@ -267,6 +267,14 @@ the platform layer, not emulation.
     `&mut` reborrow and written after it is undefined behaviour even when it works (PR #69: a feature bit
     cleared through such a pointer; the fix queried the struct separately and needed no `unsafe`).
 
+37. **A regression comes before existing issues.** When choosing what to work on next, a regression (something
+    that worked on an earlier commit and is broken or slower now: picture, crash, frame time, a counter that went
+    the wrong way) is taken before older open issues. This is about the order of work, not about rejecting
+    changes: a change that is correct but uncovers or causes a regression still gets merged, and the regression
+    becomes a task marked as one, with the commit it worked on and the one it broke on (rule 34). *Why:* the
+    longer a regression sits, the more changes land on top of it and the harder it is to find (PR #30 was right
+    to declare the DMA-BUF handle type; the in-place binds it lost are issue #121, fixed next).
+
 ## Performance measurements
 
 - **The standard scene** is the boat scene's start *with* its cutscenes (no skipping, ~140 world
