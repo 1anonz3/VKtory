@@ -983,16 +983,17 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   remap or come after it. `greenfield/vkback/src/maporder.rs` (`check`, `release_and_wait`), `live.rs`
   (`remap_reached`, `held`); `docs/learnings/map-order.md`.
 
-### Shadows flicker on a character in the boat start cutscene (Regression, since 2026-11-30)
-- **Goal:** the shadows on characters in cutscenes are as stable as before 2026-11-30 (no frame-to-frame flicker).
-- **Known (Seen on: 63a18bf, RX 9070 XT, boat start, the cutscene before the deck):** the maintainer saw the
-  shadows on a character's face flicker in the cutscene; about 24 h earlier (main of 2026-11-30 ~19:00,
-  before #12) they did not. Not yet narrowed down. Changes in that window that touch shadows or what shaders read:
-  #22 (wave-wide loops, distant-shadow LDS stack), #36 (BVH node loads), #75 / TRANSLATOR_VERSION 13 (picked
-  constant buffers), #76 (resource-0 image views as null), #77 (one format table), #34 (descriptor layout size),
-  #48/#116 (slot read cache), #127 (heap sync batching), #110 (one xmem view per page).
-- **Start:** one RenderDoc capture of a frame with the wrong shadow first (`docs/tools.md` "RenderDoc frame
-  capture"), then the builds of each merge kept on the maintainer's machine for a bisect.
+### Shadows flicker on a character in the boat start cutscene
+- **Goal:** the shadows on characters in cutscenes are stable from frame to frame, as on the console.
+- **Known (Seen on: 63a18bf, RX 9070 XT, boat start, the cutscene before the deck):** the shadows on a character's
+  face flicker in the cutscene. Not a regression: a build bisect (2026-12-01) found the flicker already in the first
+  build that draws this shadow at all, #19 (2673964, "a targetless draw renders over the device's largest
+  framebuffer"); builds before #19 draw no shadow there. So the shadow pass has rendered this shadow wrong since it
+  first became visible. Suspects follow from #19: what the targetless draw writes and over which area (the
+  device's largest framebuffer vs the console's own extent for that pass), and what reads its result.
+- **Start:** one RenderDoc capture of a frame with the wrong shadow (`docs/tools.md` "RenderDoc frame capture"):
+  the targetless draws of the shadow pass, their viewport/scissor and render area, and the consecutive frames'
+  results compared.
 
 ### In-place linear textures: contents check
 - **Goal:** proof per texture that a linear texture bound in place shows the title's bytes, not only that the
