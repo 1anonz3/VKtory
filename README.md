@@ -183,6 +183,9 @@ What keeps a fork mergeable:
 2. **One topic per pull request.** Two unrelated fixes are two pull requests. Don't edit
    `docs/TASKS.md`: name the item your change fixes, and the maintainers update the list. The pull
    request template has the short checklist of the rules reviews most often had to fix.
+   **Keep one pull request per change, and leave "Allow edits by maintainers" on.** Reviews often push small
+   fixes to your branch. Don't close and re-open the pull request or force-push to rebase it: that drops those
+   commits. When main moves, the maintainers merge it into your branch; you don't need to rebase.
 3. **Performance claims need measurements:** the standard scene, before and after, interleaved runs
    (A B B A), frame-time statistics from the latency trace (`VKB_LAT`, read with
    `greenfield/tools/frec/frames.py`), and the machine you measured on. Changes that touch what is

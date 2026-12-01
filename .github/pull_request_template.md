@@ -14,7 +14,8 @@ measurements (A B B A, frames.py), screenshots for visible changes. The machine 
 
 ## Checklist (docs/AGENTS.md)
 
-- [ ] On current `main`, one topic (rule 31); `docs/TASKS.md` not edited, the fixed item named above (rule 29)
+- [ ] One topic (rule 31); `docs/TASKS.md` not edited, the fixed item named above (rule 29)
+- [ ] "Allow edits by maintainers" on; after review, no force-push and no close-and-reopen (it drops the maintainers' commits)
 - [ ] No fallback or second path for a case that can't happen, in title data or in our own setup (rule 33); unexpected input fails loudly (rule 9)
 - [ ] Constants come from the console, the hardware or the title's data, not tuned by eye or ear (rule 9b)
 - [ ] Every switch is listed, read in one place, and a bad value stops the start (rule 2)
