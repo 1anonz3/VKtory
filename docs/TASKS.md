@@ -1032,6 +1032,34 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/texcheck.rs`, `imgmake.rs` (`make_linear_in_place`); find why the pass
   stops the renderer (a wait on its own submission?), then run it in the house and boat scenes.
 
+### Render targets bound in place over their title memory
+- **Goal:** render targets, depth buffers and writable textures live in the title's own memory, as on the console,
+  instead of a separate arena image each; the title's sharing of that memory between them holds as on the console.
+- **Known (Seen on: greenfield/main + the rtsize census, RX 9070 XT, boat start; `UMEM_MEMREPORT=1` memory line):**
+  1,188 GPU-written arena images take 4,041 MB; the title's own size for them is 3,994 MB, but they sit on only 1,696
+  MB of backed title memory (VRAM 1,638, GTT 58): the title places transient targets over the same pages (about 2.35
+  per page, 2,019 pairs at different title addresses). So binding them in place can save up to ~4 GB of VRAM. 670
+  images (2,672 MB) fit the title's data planes by size; 518 (1,369 MB) need more on RADV (console metadata planes
+  not modelled); alignment and contiguity within one umem chunk not measured. Learning: memory-placement.md
+  "Title memory under GPU-written images is backed twice".
+- **Needs:** aliasing as Vulkan allows it: the first use after another target used the memory is a transition from
+  UNDEFINED or a clear, with DCC/HTILE initialised; the 58 MB in GTT would render from GTT.
+- **Start:** the census (`vkback/src/rtsize.rs`), add RADV's alignment per image (a `VkMemoryRequirements` query:
+  rule 35's validation run then applies); `imgmake.rs` (`make_linear_in_place` binds linear textures in place
+  already, the model), `arena.rs`.
+
+### Targets of one description over the same memory are separate images
+- **Goal:** two GPU-written textures with the same description over the same physical title memory show the same
+  bytes, as on the console.
+- **Known (Seen on: greenfield/main + the rtsize census, boat start):** 6 pairs (61 MB) have the same description at
+  different title addresses over the same pages; vkback gives each its own arena image, so a write through one is not
+  seen through the other. `alias_at` (`placed.rs`) only answers views at a target's exact address. Counted only in
+  the census under `UMEM_MEMREPORT` (not in the stats line, rule 32). Also: `Targets::at` keeps one texture per
+  address; a later texture at the same address displaces the earlier one there (208 of 1,188 in the boat start),
+  uncounted.
+- **Start:** count both in the stats line; a write-here/read-there probe on those pairs (does the title read across
+  them?). Fixed for good by "Render targets bound in place over their title memory".
+
 ### Linear textures not bound in place: count the reasons
 - **Goal:** know why each console-linear texture that is not bound in place is copied instead, and bind every one
   whose reason is ours rather than the device's.
