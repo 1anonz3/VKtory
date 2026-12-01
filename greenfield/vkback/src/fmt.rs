@@ -96,8 +96,8 @@ pub fn dxgi(f: u32, depth_ok: bool) -> Option<(F, u32)> {
     })
 }
 
-/// The linear twin of an sRGB format a storage view can name (victory-gpu resource.rs, `SRGB`:
-/// DXGI 29 -> 28, 91 -> 87, 93 -> 88).
+/// The linear twin of an sRGB format a storage view can name: DXGI 29 -> 28 (R8G8B8A8), 91 -> 87 and
+/// 93 -> 88 (B8G8R8A8 and B8G8R8X8, both B8G8R8A8 here).
 pub fn linear_of(f: F) -> Option<F> {
     match f {
         F::R8G8B8A8_SRGB => Some(F::R8G8B8A8_UNORM),
