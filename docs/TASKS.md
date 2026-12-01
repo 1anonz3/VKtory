@@ -1199,9 +1199,14 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   chains):** a Vulkan linear image with a mip chain does not lay its levels out as the console does (0 of 6 match);
   e.g. 128x72 R32_SFLOAT with 7 levels: levels 0 and 1 agree, level 2 has pitch 128 on RADV against the console's
   256 (the console pads every row to 256 bytes). So one linear image cannot take the console's chain as is.
-- **Start:** `imgmake.rs` `make_linear_in_place`; how the console lays out the levels of a linear texture
-  (`frame::texture` `tiling`), whether one linear image per level (views per level) or a level-0-only image with the
-  other levels copied fits the shaders' sampling (one image per level needs a view per level in the descriptor).
+- **Constraint:** a Vulkan image view samples levels of one image only, so a view over several levels (an SRV with
+  MipLevels > 1, which trilinear sampling and LOD selection need) cannot span a level-0 image and a copied image, nor
+  one image per level. Both split shapes (PR #137 comment: level 0 in place at its console offset, levels 1..N copied)
+  serve only views of a single level.
+- **Start:** count the views of mipmapped linear textures by how many levels they name (1 vs more) in house and
+  boat; if most name all levels, in place needs one image whose level layout matches the console's (row pitch 256
+  per level: not expressible in one Vulkan linear image on RADV), so the copy stays. `imgmake.rs`
+  `make_linear_in_place`, `frame::texture` `tiling`.
 
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
