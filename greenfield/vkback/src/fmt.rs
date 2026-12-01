@@ -96,13 +96,12 @@ pub fn dxgi(f: u32, depth_ok: bool) -> Option<(F, u32)> {
     })
 }
 
-/// The linear twin of an sRGB format a storage view can name (victory-gpu resource.rs:636 `SRGB`:
-/// DXGI 29 -> 28, 91 -> 87, 93 -> 88).
+/// The linear twin of an sRGB format a storage view can name: DXGI 29 -> 28 (R8G8B8A8), 91 -> 87 and
+/// 93 -> 88 (B8G8R8A8 and B8G8R8X8, both B8G8R8A8 here).
 pub fn linear_of(f: F) -> Option<F> {
     match f {
         F::R8G8B8A8_SRGB => Some(F::R8G8B8A8_UNORM),
         F::B8G8R8A8_SRGB => Some(F::B8G8R8A8_UNORM),
-        F::A8B8G8R8_SRGB_PACK32 => Some(F::A8B8G8R8_UNORM_PACK32),
         _ => None,
     }
 }
@@ -138,7 +137,10 @@ pub fn blend_factor(b: u32) -> ash::vk::BlendFactor {
         19 => B::ONE_MINUS_SRC1_ALPHA,
         20 => B::CONSTANT_ALPHA,
         21 => B::ONE_MINUS_CONSTANT_ALPHA,
-        _ => B::ONE,
+        _ => {
+            umem::loud::fail("blend factor outside D3D12's set (ONE assumed)", || format!("vkback: D3D12_BLEND {b}"));
+            B::ONE
+        }
     }
 }
 
@@ -146,11 +148,15 @@ pub fn blend_factor(b: u32) -> ash::vk::BlendFactor {
 pub fn blend_op(o: u32) -> ash::vk::BlendOp {
     use ash::vk::BlendOp as O;
     match o {
+        1 => O::ADD,
         2 => O::SUBTRACT,
         3 => O::REVERSE_SUBTRACT,
         4 => O::MIN,
         5 => O::MAX,
-        _ => O::ADD,
+        _ => {
+            umem::loud::fail("blend op outside D3D12's set (ADD assumed)", || format!("vkback: D3D12_BLEND_OP {o}"));
+            O::ADD
+        }
     }
 }
 
@@ -238,14 +244,7 @@ pub fn is_vk_integer(f: F) -> bool {
             | F::R8G8_SINT
             | F::R8G8B8A8_UINT
             | F::R8G8B8A8_SINT
-            | F::B8G8R8A8_UINT
-            | F::B8G8R8A8_SINT
-            | F::A8B8G8R8_UINT_PACK32
-            | F::A8B8G8R8_SINT_PACK32
             | F::A2B10G10R10_UINT_PACK32
-            | F::A2B10G10R10_SINT_PACK32
-            | F::A2R10G10B10_UINT_PACK32
-            | F::A2R10G10B10_SINT_PACK32
             | F::R16_UINT
             | F::R16_SINT
             | F::R16G16_UINT
@@ -260,8 +259,6 @@ pub fn is_vk_integer(f: F) -> bool {
             | F::R32G32B32_SINT
             | F::R32G32B32A32_UINT
             | F::R32G32B32A32_SINT
-            | F::R64_UINT
-            | F::R64_SINT
     )
 }
 
