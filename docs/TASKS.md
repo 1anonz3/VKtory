@@ -513,6 +513,22 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/vkback/src/layout.rs`, `desc_counts` (`lib.rs`), `descjob.rs`; vkd3d-proton's
   mutable-descriptor setup (`device.c`, `resource.c`).
 
+### Title page remaps wait for renderer lag (holdfrees settle)
+- **Goal:** title frees and page remaps that held GPU work still depends on take effect only after that work, without
+  making the title wait for the renderer's ordinary lag.
+- **Known (2026-12-01, branch greenfield/holdfrees b340e1f94, not public yet; the maintainer exports it on request):**
+  title frees and remaps take a stream position P and wait until a watermark W (everything below W recorded) passes
+  it. House validation run: "root view over memory that is not committed" 0 (70 with the present hold alone), no new
+  VUIDs. Boat A/B 300 s (main vs branch): renderer blocked on remaps at presents 11.0/10.5 s -> 0, p99 134/127 ->
+  121/113 ms, but the title's own remap threads waited 42 s per run (2,400 waits, longest 0.5 s; title:io in long
+  frames 0.8/1.7 -> 6.4/5.1 s) and a prison load ran late. The title made no VirtualFree-type frees in any run: all
+  of the effect is page remaps over held streaming work.
+- **Decided:** W counts only held queue fronts (work held behind a remap or an unmet wait submitted before P), not
+  plain renderer lag: unrecorded events are already ordered against remaps by maporder.
+- **Acceptance:** maporder's "applied ahead of their queue position" and "reads of pages mapped from the future" at
+  main's level (boat A/B); "root view over memory that is not committed" 0 (house validation run); title:io in long
+  frames near main's; prison and boat picture gates pass at their points.
+
 ### A present runs what every queue holds
 - **Goal:** a present runs only its own queue's held work and what that depends on; other queues keep their waits
   and page-mapping copies across the present, as on the console (a present does not flush other queues or break
@@ -1157,6 +1173,16 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `vkback/src/imgmake.rs` `make_image` (bind via `umem::Memory::memory_of` as `make_linear_in_place`; the
   census `rtsize.rs` `in_place_fit` has the checks), `lib.rs` `barrier_groups` (today only `need_barrier`), texback
   kinds stay out of place.
+- **Next (2026-12-01, the branch's code is not public yet; the maintainer exports it on request):** (1) fix the
+  fallback: with `UMEM_CHUNK_EXPORT=1` (exported chunks, main's mode) the branch binds only 424 linear textures in
+  place in the house against ~9,200 on main ("no umem memory" 14,944): a regression of the fallback path; (2) stage 2:
+  bind GPU-written images in place in `make_image` behind a switch, only with unexported chunks, texback's textures
+  stay out of place; aliasing as vkd3d-proton does it (an enhanced texture barrier with LayoutBefore UNDEFINED becomes
+  an UNDEFINED transition; a legacy aliasing barrier defers it to the activating full clear, copy or discard), which
+  needs the barrier Flags word ("Group barriers are decoded by hand-counted offsets and lose their Flags"); a loud
+  check for a first use without a transition; then chunk lifetime against a live in-place image. Fits now: 606 colour
+  targets (1,647 MB). Later: depth (HTILE past the title's data plane, 668 MB) and targets over two chunks (1,025 MB).
+  Gates: picture gates, house validation run, boat A/B (VRAM peak and fps).
 
 ### Targets of one description over the same memory are separate images
 - **Goal:** two GPU-written textures with the same description over the same physical title memory show the same
