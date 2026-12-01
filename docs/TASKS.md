@@ -1241,7 +1241,7 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   title's first umem mapping lands 2 MiB higher. The title still names addresses there: vkback logs "buffer view
   over memory umem does not back (CPU memory, null): SRV 0x100000000 len 320", and a texture filled from title
   memory starts at 0x1_0000_0000, so it reads a Wine stack as title data. vkback's live guards made those stacks
-  read-only and the process died (issue #139; PR #141, under review, makes the guards take title memory only and
+  read-only and the process died (issue #139; fixed by PR #141, 77a61b9: the guards take title memory only and
   count the rest in `LIVE_NOT_TITLE`).
 - **Open:** what the console has at the bottom of the title window and whether the title expects its first
   allocation there (the addresses it names suggest it computes them from that base); where the loader can reserve
