@@ -599,8 +599,12 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   5.7/5.8 %) and a 49 KB float table (28 % of bytes differ), issue #59. Either a fill is partial or the image was
   filled from another texture's bytes. Seen on: feb6d04 (a contributor build); recheck on main first (AGENTS.md
   rule 37). `VKB_VALDUMP` could not patch the pass ("no Int64 type").
-- **Next:** recheck with `<shot>.texcheck` on main; name the four textures by id and compare their fill against
-  title memory.
+  Rechecked on: a2d52e2 (main, BCPack tables set; issue #59 comment): three textures (2,088,960 / 522,240 /
+  522,240 B), both sides ~100 % non-zero now, but 86-98 % of the bytes differ. With both sides full, a layout
+  difference (tiled against linear) is as likely as a wrong fill: check what layout `texcheck` compares first. Its
+  report lines did not reach vk.log before the run ended (the bins were written).
+- **Next:** confirm `texcheck` compares like with like (tiling); then name the textures by id and compare their fill
+  against title memory.
 - **Start:** `greenfield/vkback/src/texcheck.rs`, `greenfield/vkback/src/fill.rs`.
 
 ### One texture entry
