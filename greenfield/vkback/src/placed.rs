@@ -26,7 +26,7 @@ impl VulkanBackend {
         if rd.flags & 7 != 0 {
             return None;
         }
-        let &id = self.targets_at.get(&address)?;
+        let id = self.targets.at(address)?;
         let t = self.images.get(&id)?;
         let bpp = fmt::dxgi(rd.format, false)?.1;
         let same = t.desc.width == rd.width && t.desc.height == rd.height && t.desc.depth_or_array == rd.depth_or_array && t.desc.mip_levels() == rd.mip_levels() && t.desc.dimension == rd.dimension && t.bpp == bpp && !t.depth;

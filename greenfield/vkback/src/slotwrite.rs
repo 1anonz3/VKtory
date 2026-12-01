@@ -313,7 +313,7 @@ impl VulkanBackend {
                 self.pf("be:   placed: key, alias_at", ta);
                 if address == 0 {
                     // Diagnostic: views at address 0, and those a target registered at 0 answers
-                    // (`targets_at` holds one id per address: a shared key, not an identity).
+                    // (`targets` holds one id per address: a shared key, not an identity).
                     self.at_zero.0 += 1;
                     if alias.is_some() {
                         self.at_zero.1 += 1;
@@ -368,7 +368,7 @@ impl VulkanBackend {
                                 if address == 0 {
                                     self.at_zero.2 += 1;
                                 }
-                                self.target_at(address, id);
+                                self.targets.insert(address, id);
                             }
                         }
                         Err(e) => {

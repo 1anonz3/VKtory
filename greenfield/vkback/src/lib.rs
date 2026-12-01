@@ -52,6 +52,8 @@ mod texcheck;
 mod flatviews;
 mod clear;
 mod placed;
+mod targets;
+mod rtsize;
 mod bufview;
 mod descjob;
 mod slotwrite;
@@ -330,10 +332,7 @@ pub struct VulkanBackend {
     placed_ids: HashMap<(u64, [u32; 14]), u64>,
     placed_next: u64,
     /// Live: textures the GPU writes, by the address of their memory (`alias_at`).
-    targets_at: BTreeMap<u64, u64>,
-    /// How many addresses of `targets_at` name each id (`target_at`): `destroy_object` scans
-    /// `targets_at` only for an id it holds.
-    target_ids: HashMap<u64, u32>,
+    targets: targets::Targets,
     /// The keys of `attach_cache` by image, for `destroy_object`. `destroy_object` scanned every attachment
     /// view and every GPU-written texture's address for each object gone; superseded placed textures go by the
     /// thousand in the stream-in. These two indexes name what to remove; the same entries go. It was the A/B
@@ -757,8 +756,7 @@ impl VulkanBackend {
                 tex: None,
                 placed_ids: HashMap::new(),
                 placed_next: 0,
-                targets_at: BTreeMap::new(),
-                target_ids: HashMap::new(),
+                targets: Default::default(),
                 attach_of: HashMap::new(),
                 placed_at: BTreeMap::new(),
                 held_from: HashMap::new(),
@@ -3307,7 +3305,7 @@ impl Backend for VulkanBackend {
                                 if a == 0 {
                                     self.at_zero.2 += 1;
                                 }
-                                self.target_at(a, obj.id);
+                                self.targets.insert(a, obj.id);
                             }
                             if self.live {
                                 self.unnamed.insert(obj.id, (std::time::Instant::now(), self.frame_no));
@@ -3370,10 +3368,7 @@ impl Backend for VulkanBackend {
         }
         self.twin_slots.retain(|_, v| v.0 != id);
         self.texback_gone(id);
-        // (Scanned only for an id it holds, `target_ids`; every insert goes through `target_at`.)
-        if self.target_ids.remove(&id).is_some() {
-            self.targets_at.retain(|_, v| *v != id);
-        }
+        self.targets.remove(id);
         self.naming.remove(&id);
         crate::slotwrite::destroyed(id, self.frame_no);
         self.unnamed.remove(&id);
@@ -3446,6 +3441,7 @@ impl Backend for VulkanBackend {
     fn set_targets(&mut self, t: &[TargetRef], depth: Option<TargetRef>) {
         self.rec.targets.clear();
         self.rec.targets.extend_from_slice(t);
+        self.targets.bound(t.iter().chain(depth.as_ref()).map(|r| r.resource), self.frame_no);
         // The read-only planes of the DSV: the draws' depth writes and stencil write mask
         // (`pipestate::ListState::record`, as vkd3d-proton command.c:15350).
         let ro = depth.as_ref().and_then(|d| d.desc).map_or((false, false), |w| viewdesc::dsv_read_only(&w));

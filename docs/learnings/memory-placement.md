@@ -378,3 +378,18 @@ write-combined space go to VRAM. `UMEM_PLACE`, `UMEM_VRAM_MAX_MB`, `VICTORY_UMEM
   (texback writes a few back), and how many targets fit.
 - Census code: worktree VIctory-wt/rtmem, branch rtmem 94bcc4d61 (`umem::Memory::backed_by_kind`, residency.rs
   `mem_report`); diagnostic, not merged.
+- **Update (rtsize, 2026-12-01, <scratch>/rtsize/runs/s2-s3, branch rtsize 08ef77fc8):** the gap from ~4.0 GB of
+  images to 1.7 GB backed is **title aliasing, not size**. Of 4,041 MB (our arena pieces): RADV larger than the title's
+  data planes +47 MB net (518 images +59, 108 -11; `frame::texture::console_layout`); same title address overlap
+  162 MB (312 pairs, 0 with the same description); reserved but uncommitted 0 MB; **the same physical pages under
+  different title addresses 2,136 MB** (committed 3,831 -> backed 1,696). Device memory shared by pairs: 2,331 pairs,
+  5,486 MB pairwise, 2,019 of them at different title addresses: transient targets time-sharing memory (few pairs
+  bound in the same frame: 11-25). Only 6 pairs (61 MB) share a description, which is the stale-contents risk that
+  `alias_at` (exact address) does not cover.
+- rtmem's "208 images without an address" is wrong: all 1,188 have their own address; `targets_at` keeps one id per
+  address, so the later image displaces the earlier ones (`Targets::own` now keeps each).
+- So in-place binding could save up to ~4.0 GB VRAM (the arena share), not ~1.6 GB. 518 images (1,369 MB ours) do
+  not fit in the title's data-plane size; 670 (2,672 MB) do; alignment/run not measured yet. Aliasing in place
+  needs UNDEFINED/clear on first use after a switch, as the title does on the console.
+- Census: `UMEM_MEMREPORT` memory line "GPU-written arena images ..." (vkback rtsize.rs, umem census.rs `under`/`pieces`);
+  ~1.2 ms per report (median, max 4.9 ms) on the renderer thread.
