@@ -79,12 +79,12 @@ paths for systems we don't target, toggles whose question has been answered. One
 forks or upstream are hints: we understand them and re-implement them in our own structure instead of keeping code
 shaped for cheap ports.
 
-## One target platform, optimised to the end
+## One platform, one reference system, optimised to the end
 
-VKtory targets Linux with AMD RDNA2 or newer on RADV, and should work on all of it; an RX 9070 XT (RDNA4) is the
-reference system every measurement is made on. That focus is what lets us use everything this hardware and driver
-offer. Work for other GPUs or operating systems is welcome only when it doesn't limit optimising for the target and
-doesn't make the code worse.
+VKtory supports Linux with AMD RDNA2 or newer on RADV, and should work on all of it; an RX 9070 XT (RDNA4) is the
+reference system every measurement is made on, not the only system that counts (maintainer 2026-12-01). That focus
+is what lets us use everything this hardware and driver offer. Work for other GPUs or operating systems is welcome
+only when it doesn't limit optimising for AMD on Linux and doesn't make the code worse.
 
 Smaller cards are served by optimising, not by compromising: making the title fit in 8 GB of video memory is welcome
 when it is a real saving (less memory, slack given back, better residency) that helps every card; a design change

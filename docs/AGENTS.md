@@ -7,7 +7,7 @@ Rule numbers quoted in older entries of `docs/learnings/` refer to an earlier nu
 
 ## Goal
 
-Console parity on the target system (Linux, AMD RDNA2 or newer, RADV; reference system RX 9070 XT) with both versions of the title: the Series X
+Console parity on supported hardware (Linux, AMD RDNA2 or newer, RADV; reference system RX 9070 XT) with both versions of the title: the Series X
 version as on a Series X and the Series S version as on a Series S, each with no glitches and a stable 30 fps, then
 higher. Lower resolution is fine; accuracy is not negotiable. Wording: this is a port of
 the platform layer, not emulation.
