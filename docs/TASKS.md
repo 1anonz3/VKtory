@@ -425,12 +425,11 @@ to translate or compile new shaders are exempt and reported separately.
 
 ### Silent defaults for title values
 - **Goal:** a title value outside D3D12's set fails loudly (rule 32) instead of becoming a default.
-- **Known:** `fmt.rs:141` `blend_factor` `_ => ONE`, `fmt.rs:153` `blend_op` `_ => ADD`, `layout.rs:89` sampler
-  address mode `_ => CLAMP_TO_EDGE` (D3D12's CLAMP = 3 rides on that arm: make it explicit), `copysub.rs:95`
-  `footprint_len` assumes 4 bytes for an unmapped format, `pipestate.rs:165` clamps the render-target count to 8
-  silently (`pipejob.rs:366` indexes past it; use `beyond_d3d12` where the description is decoded). The extra
-  words of the ListResetX, CopyResourceX and CopyTextureRegionX records are ignored (`live.rs:1051`, "not decoded
-  yet"): decode them or show they carry nothing.
+- **Done (#82):** unknown blend factor, blend op, sampler address mode and copy footprint format now count a rule-32
+  error (D3D12's ADD and CLAMP are explicit arms).
+- **Known (left):** `pipestate.rs` clamps the render-target count to 8 silently (`pipejob.rs` indexes past it; use
+  `beyond_d3d12` where the description is decoded). The extra words of the ListResetX, CopyResourceX and
+  CopyTextureRegionX records are ignored (`live.rs`, "not decoded yet"): decode them or show they carry nothing.
 - **Start:** the sites above.
 
 ### CopyResource onto itself
