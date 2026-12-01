@@ -721,7 +721,12 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   `crates/victory-gpu` (`ROOTS`), so victory-hle's switches (`VICTORY_DSP_*`, `VICTORY_XMA_DUMP`,
   `VICTORY_AUDIO_CAPTURE`, ...) are never checked: 44 `VICTORY_*` names there are not in `toggles.txt`, and
   listing one fails the test because nothing in `ROOTS` reads it (issue #65). Seen on: 2e913f9d3 (main, counted).
-- **Next:** add `crates/victory-hle` to `ROOTS`, then list each switch, or delete the ones nobody needs (rule 2).
+  Since PR #79 the walk covers victory-hle and its 28 switches are listed, so a new one can't slip in unlisted.
+  Most definitions give a reason but no owner or removal condition yet.
+- **Next:** give each switch an owner and a removal condition at its definition, or delete it (rule 2). First the
+  `ab` ones whose question looks answered (default on, `0` turns off): `VICTORY_MAP_LEAN`, `VICTORY_SECTION_WINDOW`,
+  `VICTORY_INPLACE_COMMIT`, `VICTORY_PORT_CONSTANTS`, `VICTORY_DSP_CONVOLVE`. `VICTORY_DSP_GAIN` falls back to its
+  default when the value does not parse, which rule 2 now forbids, and it tunes a constant (rule 9b).
 - **Start:** `greenfield/vkback/tests/policy.rs`, `greenfield/tools/policy/toggles.txt`, `crates/victory-hle/src/`.
 
 ### One unix library
@@ -757,10 +762,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 
 ### Dead and answered toggles
 - **Goal:** remove switches that have only one used setting, and the byte-watch probes that overlap `VKB_WATCH`.
-- **Known:** 22 switches with an answered question or a single used setting are still read (sweep 2026-12-01):
-  `UMEM_BIND_COALESCE` (on), `VKB_ARENA_BLOCK_MB` (256 MiB constant), `VKB_CLEAR_CONVERT` (on; the off branch clears
-  integer images with float bits, `clear.rs:122`), `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_HEAP_SLOTS`
-  (1,245,184 constant), `VKB_KEEP_DESTROYED` (off, the graveyard goes), `VKB_LINEAR_INPLACE` (on), `VKB_MARKS`
+- **Known:** 16 switches with an answered question or a single used setting are still read (sweep 2026-12-01; PR #81
+  removed `UMEM_BIND_COALESCE`, `VKB_ARENA_BLOCK_MB`, `VKB_CLEAR_CONVERT`, `VKB_HEAP_SLOTS`, `VKB_KEEP_DESTROYED` and
+  `VKB_LINEAR_INPLACE`): `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_MARKS`
   (marks only in a profile frame and vk-replay), `VKB_MERGE_PASS` (on), `VKB_NARROW` (on; 5 branches in `sync.rs`),
   `VKB_PIPE_THREADS` and `VKB_TRANSLATE_THREADS` (constants), `VKB_PRESENT_CALL` (off), `VKB_ROOT_VRAM` (off),
   `VKB_STATS` (pick always on or off), `VKB_SYNC` (precise only; global and title-all go), `VKB_TEX_LAZY` and
@@ -879,6 +883,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   The fault address is exactly twice the second buffer's (guess: a base added twice somewhere; vkback's own offsets
   are 0, tape.rs). Next: find the dispatch/draw that faults (the last submission's pipelines; a bound check on
   descriptor indices in a diagnostics build) and whether its index or its base is wrong. Runs: <scratch>/ss75.
+  **Third card (issue #75 comment):** RX 6650 XT (RDNA2, 8 GB): Series S always faults seconds into loading, Series X
+  never; same SQC data read, `PERMISSION_FAULTS 3`, at `0x800023000000`, device lost at present 820. RDNA2's larger
+  descriptors make the descriptor buffer bigger; if the fault is again twice the second buffer's address, that
+  buffer sits at `0x11800000` there (a bind log on that card answers it).
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 

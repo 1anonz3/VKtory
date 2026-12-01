@@ -290,7 +290,6 @@ pub struct VulkanBackend {
     samplers: Vec<vk::Sampler>,
     // objects
     images: HashMap<u64, Img>,
-    graveyard: Vec<Img>,
     /// Objects destroyed once the timeline passes the serial (the last batch that may use them):
     /// images of destroyed resources and their views.
     retired: Vec<(u64, Vec<vk::ImageView>, Option<Img>)>,
@@ -319,7 +318,6 @@ pub struct VulkanBackend {
     views_of: HashMap<vk::Image, Vec<ViewKey>>,
     /// `over_line`'s sum of target bytes and when it was taken.
     target_bytes: std::cell::Cell<(Option<std::time::Instant>, u64)>,
-    nulls: HashMap<(u32, bool), (Img, vk::ImageView)>,
     pipelines: HashMap<u64, PipelineInfo>,
     built: HashMap<u64, Pipe>,
     heaps: HashMap<u64, Heap>,
@@ -537,8 +535,6 @@ pub struct VulkanBackend {
     inflight_temps: Vec<(u64, Vec<Buf>)>,
     /// Live: textures by console tiling (linear, swizzled, XOR host-rendered, other, XOR from title memory) at creation.
     pub tex_tiling: [u64; 5],
-    /// Live: linear textures bound in place over title memory (`VKB_LINEAR_INPLACE=0`: filled).
-    linear_inplace: bool,
     pub tex_in_place: u64,
     /// The pipeline cache (saved under ~/.cache/victory/vkback, `pipejob`), and when it was last
     /// saved with how many pipelines built then.
@@ -644,10 +640,8 @@ pub struct VulkanBackend {
     /// gpuprof.rs: the profiled frame's indirect ops (pipeline, scratch slot offset, kind code), so
     /// the report can give the clamped argument sizes per pipeline.
     prof_indirect: Vec<(u64, u64, u32)>,
-    /// The per-format clear value conversion (clear.rs `color_value`) on; `VKB_CLEAR_CONVERT=0` turns it
-    /// off (A/B; s1 switched it within one run through a `<shot>.convert` trigger since removed).
-    /// Owner: correctness/sentinel agent. Removed once a run on main with it on has shown nothing
-    /// that needs the float bits back (the c5/c5b losses were a build confound, correctness.md).
+    /// The per-format clear value conversion (clear.rs `color_value`); always on since the
+    /// float-bits A/B was answered.
     pub clear_convert: bool,
     pub sync_stats: SyncStats,
 }
@@ -746,7 +740,6 @@ impl VulkanBackend {
                 inflight: vec![],
                 samplers,
                 images: HashMap::new(),
-                graveyard: vec![],
                 retired: vec![],
                 attach_cache: HashMap::new(),
                 arena: Default::default(),
@@ -761,7 +754,6 @@ impl VulkanBackend {
                 views: HashMap::new(),
                 views_of: HashMap::new(),
                 target_bytes: Default::default(),
-                nulls: HashMap::new(),
                 pipelines: HashMap::new(),
                 built: HashMap::new(),
                 heaps: HashMap::new(),
@@ -890,7 +882,6 @@ impl VulkanBackend {
                 setup_bytes: 0,
                 inflight_temps: vec![],
                 tex_tiling: [0; 5],
-                linear_inplace: crate::envc!("VKB_LINEAR_INPLACE").map_or(true, |v| v != "0"),
                 tex_in_place: 0,
                 pcache: vk::PipelineCache::null(),
                 pcache_path: None,
@@ -943,13 +934,13 @@ impl VulkanBackend {
                 since: (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
                 body_ops: 0,
                 merge_pass: crate::envc!("VKB_MERGE_PASS").map_or(true, |v| v != "0"),
+                clear_convert: true,
                 pass_open: None,
                 bound: (vk::CommandBuffer::null(), [vk::Pipeline::null(); 2], [vk::PipelineLayout::null(); 2]),
                 marks_on: crate::envc!("VKB_MARKS").map_or(true, |v| v != "0"),
                 mark_tags: vec![],
                 prof_tags: gpuprof::ProfTags::default(),
                 prof_indirect: vec![],
-                clear_convert: crate::envc!("VKB_CLEAR_CONVERT").map_or(true, |v| v != "0"),
                 sync_stats: SyncStats::default(),
             };
             be.mk_pool = be.d.dev.create_query_pool(&vk::QueryPoolCreateInfo::default().query_type(vk::QueryType::TIMESTAMP).query_count(MK_CAP), None).map_err(|e| format!("timestamp pool: {e}"))?;
@@ -3417,7 +3408,6 @@ impl Backend for VulkanBackend {
         // An image goes with its views (a new image may get the same handle), once the GPU is past
         // the last batch that may use them. Descriptors written earlier may still name the views,
         // but the title no longer reads a destroyed resource through them (as on D3D12).
-        // `VKB_KEEP_DESTROYED=1`: keep them all, as before.
         if let Some(img) = self.images.remove(&id) {
             let mut views = self.take_views(img.image);
             let indexed = self.attach_of.remove(&img.image);
@@ -3426,13 +3416,7 @@ impl Backend for VulkanBackend {
                 _ => self.attach_cache.keys().filter(|k| k.0.image == img.image).copied().collect(),
             };
             views.extend(akeys.iter().filter_map(|k| self.attach_cache.remove(k)));
-            static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if *KEEP.get_or_init(|| crate::envc!("VKB_KEEP_DESTROYED").is_ok_and(|v| v == "1")) {
-                self.attach_views.extend(views);
-                self.graveyard.push(img);
-            } else {
-                self.retire_image(img, views, "image destroyed or superseded while descriptors show it");
-            }
+            self.retire_image(img, views, "image destroyed or superseded while descriptors show it");
         }
         if self.texw.watched(id) {
             self.texw.remove(id);
@@ -4163,19 +4147,11 @@ impl Drop for VulkanBackend {
                     self.d.dev.free_memory(i.mem, None);
                 }
             }
-            for i in self.graveyard.drain(..) {
-                self.d.dev.destroy_image(i.image, None);
-                self.d.dev.free_memory(i.mem, None);
-            }
             self.views_of.clear();
             for (_, v) in self.views.drain() {
                 self.d.dev.destroy_image_view(v, None);
             }
             for (_, i) in self.images.drain() {
-                self.d.dev.destroy_image(i.image, None);
-                self.d.dev.free_memory(i.mem, None);
-            }
-            for (_, (i, _)) in self.nulls.drain() {
                 self.d.dev.destroy_image(i.image, None);
                 self.d.dev.free_memory(i.mem, None);
             }
