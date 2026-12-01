@@ -291,7 +291,7 @@ to translate or compile new shaders are exempt and reported separately.
 - **Known:** the launcher passes `--console series-s` through to the title (victory-hle `xgame.rs`), but
   `tools/play.sh` has no switch for it (issue #43 passed it by hand), and no reference scene, screenshot set or
   validation run covers it here; every run and measurement of ours so far is the Series X version. A contributor's
-  Series S validation run (issue #67) found one error the Series X version does not show (07033, on the list). Issue #43 measured Series S
+  Series S validation run (issue #67) found one error the Series X version does not show (07033, fixed by PR #69). Issue #43 measured Series S
   mode on the reference card: the geometry passes scale with its lower resolution, the RT/GI walkers do not.
 - **Next:** a `play.sh`/run-script switch for the Series S version; then the standard scenes, the validation run
   and loud summary in Series S mode, and a list of what differs from the Series S console.
@@ -320,12 +320,6 @@ to translate or compile new shaders are exempt and reported separately.
     2 GiB + 64 KiB starts at a segment boundary and crosses the seam (`VkDescriptorAddressInfoEXT-range-08045`,
     `VkDeviceAddress-size-11364` with `WIN_SHIFT = 31`), so views must be splittable too; the split alone is not a
     fix (issue #58).
-  - Series S version only: `VkPhysicalDeviceMeshShaderFeaturesEXT-primitiveFragmentShadingRateMeshShader-07033`.
-    umem (`lib.rs`, the `full_features` device) and vkback (`dev.rs`) pass the queried mesh-shader features straight
-    to `vkCreateDevice`, so `primitiveFragmentShadingRateMeshShader` is on without `primitiveFragmentShadingRate`
-    (issue #67). Either clear it (if no translated mesh program writes a per-primitive shading rate: check first, the
-    Series S version may use variable-rate shading) or enable fragment shading rate with it. Seen on: b53e3b5
-    (`--console series-s` validation run, contributor; not in the Series X run).
   - A colour attachment whose view format differs from the pipeline's (`B10G11R11_UFLOAT` view, `A2B10G10R10_UNORM`
     pipeline: `vkCmdDraw-dynamicRenderingUnusedAttachments-08910`), issue #37. Seen on: 73ee0ab (RX 6800 XT, not the
     house scene).
