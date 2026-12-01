@@ -963,8 +963,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   present waited 1,230 ms for the remapper, the submit thread 1,574 ms on umem's bind lock (`umem/src/binds.rs:480`,
   81 waits) and 1,805 ms in vkQueueSubmit with the bind flush; 11,535 placed images made. So it is the Series S
   version on this card, not the scene. **Second card (issue #75, a2a073a era):** RX 9060 XT (RDNA4), the same:
-  Series S black, Series X renders with minor issues. Not known yet: whether black and hang share a cause, and whether the
-  reference card shows the black scenes (its Series S runs since the #75 fix were 120 s boat and prison starts).
+  Series S black, Series X renders with minor issues. **Reproduced on the reference card (RX 9070 XT, Series S
+  prison start, the #75 fix build at 1fab7d5's state, 2026-12-01):** shots at 20, 40 and 70 world s are 1920x1080
+  with every pixel 0, while the run goes on normally (22.8 fps, 2,732 presents shown, no device loss). The #75 fix
+  runs only checked for the fault, not the picture. So it reproduces here: debug it on the reference card (a
+  RenderDoc capture of a black frame first, AGENTS.md). Not known yet: whether black and hang share a cause.
 - **Start:** an F9 mark while it is black (`vkback mark`, the stats window after it); the hang's devcoredump ring
   and IB sections; "Rare device loss on a command buffer page" above for the fault-side tools.
 
