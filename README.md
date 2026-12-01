@@ -136,6 +136,10 @@ be derived and are not ours to ship, so they are not in this repository. Point
 `VICTORY_BCPACK_TABLES` at a tables file you have (the layout is documented at `Tables::parse` in
 `crates/victory-formats/src/bcpack.rs`). Without it, BCPack reads fail loudly.
 
+Without the tables the failure is not only loud: BCPack-compressed textures (character skin/hair
+among them) sample black, and the title treats a failed streamed decode as fatal, so moving the
+camera into newly streamed content can end the run. Supplying a tables file fixes both.
+
 ## Running
 
 ```sh
