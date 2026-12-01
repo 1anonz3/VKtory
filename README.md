@@ -26,8 +26,8 @@ repository holds no game files, shaders, captures, saves or data tables (see
 - **No builds are published.** There are no releases, binaries or installers, and there won't be until it is
   ready. You build it yourself, and you need your own copy of the title.
 - **Expect crashes, black screens and breaking changes.** Interfaces, formats and scripts change without notice.
-- **Only one target system** (Linux + AMD RDNA4 with RADV, see [Target system](#target-system)). Other hardware
-  may not work at all.
+- **Linux and AMD RDNA2 or newer on RADV** (see [Target system](#target-system)). The RX 9070 XT is the reference
+  system everything is measured on. Other GPUs and operating systems may not work at all.
 
 If you want to help get it there, start with [CONTRIBUTING](#contributing) and
 [PHILOSOPHY.md](PHILOSOPHY.md). If you want to play the game, this is not for you yet.
@@ -91,11 +91,17 @@ The full list of open work, with what is known and where to start: [docs/TASKS.m
 
 ## Target system
 
-**Linux with an AMD RDNA4 GPU (RX 9070 XT) on RADV is the target.** Every design decision and every
-optimisation is made for this exact system, and that will not change.
+**Linux with an AMD RDNA2 or newer GPU on RADV is the target.** It should work on all of them: a bug on an
+RX 6800 is a bug, not "unsupported hardware". The **reference system** is an RX 9070 XT (RDNA4, 16 GB): every
+measurement in this repository is made there, and where a design choice has to favour one generation, it favours
+that one.
+
+**Cards with less memory (8 GB):** changes that make the title fit in less video memory are welcome (using less,
+giving unused memory back, smarter residency), because they help every card. Changes to the architecture made only
+to fit a smaller card are not: no separate low-memory design, no second code path that holds the bigger cards back.
 
 Fixes for NVIDIA or other GPUs, other drivers, or a Windows port are welcome **only if** they do not
-limit how far the code can be optimised for the target system and do not make the code worse or
+limit how far the code can be optimised for AMD on Linux and do not make the code worse or
 messier. Changes that add vendor branches through hot paths, lowest-common-denominator designs,
 abstraction layers for other platforms, or extra maintenance burden on the target path will not be
 merged, however useful they are elsewhere. Work on other platforms happens in your own fork first (see
