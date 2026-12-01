@@ -304,7 +304,11 @@ to translate or compile new shaders are exempt and reported separately.
   - Descriptor limits: every stage counts 12,910,592 resources against `maxPerStageResources` 8,388,606
     (`VkGraphicsPipelineCreateInfo-layout-01688`, `VkComputePipelineCreateInfo-layout-01687`,
     `VkRayTracingPipelineCreateInfoKHR-layout-03428`); owner "Descriptor heap as one array, not seven typed ones".
-  - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`).
+  - A 128 GiB buffer; the device maximum is 4 GiB (`VkBufferCreateInfo-size-06409`). Splitting the window into
+    2 GiB sparse buffers at contiguous capture addresses works mechanically (one bias), but a title storage view of
+    2 GiB + 64 KiB starts at a segment boundary and crosses the seam (`VkDescriptorAddressInfoEXT-range-08045`,
+    `VkDeviceAddress-size-11364` with `WIN_SHIFT = 31`), so views must be splittable too; the split alone is not a
+    fix (issue #58).
   - A colour attachment whose view format differs from the pipeline's (`B10G11R11_UFLOAT` view, `A2B10G10R10_UNORM`
     pipeline: `vkCmdDraw-dynamicRenderingUnusedAttachments-08910`), issue #37. Seen on: 73ee0ab (RX 6800 XT, not the
     house scene).
@@ -357,6 +361,8 @@ to translate or compile new shaders are exempt and reported separately.
   renderer's ~37 ms a present; the ~170k slots the title rewrites a frame also cost ~13 ms on the title's submitting
   thread (victory-gpu `sync_heaps`) before vkback sees them. One array takes out both halves. Seen on: 1da3463
   (a contributor build with open PRs, not main).
+- **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
+  binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
 - **Start:** `greenfield/vkback/src/layout.rs`, `desc_counts` (`lib.rs`), `descjob.rs`; vkd3d-proton's
   mutable-descriptor setup (`device.c`, `resource.c`).
@@ -456,6 +462,12 @@ to translate or compile new shaders are exempt and reported separately.
 - **Next:** catch the return: log the title threads' last HLE calls and the caller chain when the entry point
   returns, then find the title code path that chose 1 (a failed check of something we answer: a file, a service,
   a memory or GPU query). Ask #16's reporter for the logs listed in the reply.
+  A contributor's investigation (issue #16, reference card, GE-Proton11-15): one run hit a stack overflow on
+  `title-main` (1 MiB reserve from the image); an 8 MiB reserve removed that line but 2 of 3 runs still exited ~40 s
+  after the world, so the stack is at most one instance. With `WINEDEBUG=+process` the child logs no
+  `NtTerminateProcess` and none of our exit lines, and the parent `start.exe` reports exit code 1 after the child is
+  gone: the process may end on the Unix side, not through the title's entry point. No amdgpu ring timeout.
+  `VICTORY_STACKS` (suspends threads) adds a nested exception in Wine's SIGUSR1 handler: an artifact, not the cause.
 - **Start:** `apps/victory/src/run.rs`, `crates/victory-loader/src/windows.rs` (`spawn_main`),
   `crates/victory-hle/src/modules/kernel.rs`.
 
@@ -573,6 +585,17 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `crates/victory-gpu/src/draw.rs`, `crates/victory-gpu/src/shader_cache.rs`,
   `greenfield/vkback/src/live/liststage.rs`.
 
+### Texture images that differ from their title memory
+- **Goal:** every texture image holds what its title memory holds after its fill.
+- **Known:** a `shot.texcheck` at one house-save view found four images with fewer non-zero bytes than their title
+  memory: a 1024x1024 BC7 mip chain (title 18.7 % non-zero, image 1.2 %), two 512x512 BC7 chains (22.9 % against
+  5.7/5.8 %) and a 49 KB float table (28 % of bytes differ), issue #59. Either a fill is partial or the image was
+  filled from another texture's bytes. Seen on: feb6d04 (a contributor build); recheck on main first (AGENTS.md
+  rule 37). `VKB_VALDUMP` could not patch the pass ("no Int64 type").
+- **Next:** recheck with `<shot>.texcheck` on main; name the four textures by id and compare their fill against
+  title memory.
+- **Start:** `greenfield/vkback/src/texcheck.rs`, `greenfield/vkback/src/fill.rs`.
+
 ### One texture entry
 - **Goal:** one `TexEntry` per texture with one `let_go` / `forget`, and one slot-retry type that always uncaches.
 - **Known:** texture state is spread over ~11 maps; four let-go paths each skip different entries; three
@@ -611,6 +634,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   does, and xtask's lint-table check covers the rustc table too.
 - **Known:** with the lint on, ~95 unsafe operations inside `unsafe fn` bodies need their own `unsafe {}` block and
   SAFETY note, most in umem-unix, umem-pe and vkback-unix (issue #41). Mechanical. Seen on: 2dd59da.
+  An attempted pass (issue #41 comment): ~39 sites in umem, then vkback/frame, ~16 in the wine crates. Not a scripted
+  mass wrap (wrapping a `let` changes scope; each site needs its own SAFETY note): file by file, umem first,
+  compiling after each.
 - **Start:** `Cargo.toml` (`[workspace.lints.rust]`), `greenfield/Cargo.toml`, `greenfield/wine/Cargo.toml`.
 
 ### One unix library
