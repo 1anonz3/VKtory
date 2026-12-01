@@ -762,10 +762,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 
 ### Dead and answered toggles
 - **Goal:** remove switches that have only one used setting, and the byte-watch probes that overlap `VKB_WATCH`.
-- **Known:** 22 switches with an answered question or a single used setting are still read (sweep 2026-12-01):
-  `UMEM_BIND_COALESCE` (on), `VKB_ARENA_BLOCK_MB` (256 MiB constant), `VKB_CLEAR_CONVERT` (on; the off branch clears
-  integer images with float bits, `clear.rs:122`), `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_HEAP_SLOTS`
-  (1,245,184 constant), `VKB_KEEP_DESTROYED` (off, the graveyard goes), `VKB_LINEAR_INPLACE` (on), `VKB_MARKS`
+- **Known:** 16 switches with an answered question or a single used setting are still read (sweep 2026-12-01; PR #81
+  removed `UMEM_BIND_COALESCE`, `VKB_ARENA_BLOCK_MB`, `VKB_CLEAR_CONVERT`, `VKB_HEAP_SLOTS`, `VKB_KEEP_DESTROYED` and
+  `VKB_LINEAR_INPLACE`): `VKB_FAULT_SITES` (gone), `VKB_GPUCMP` (gone), `VKB_MARKS`
   (marks only in a profile frame and vk-replay), `VKB_MERGE_PASS` (on), `VKB_NARROW` (on; 5 branches in `sync.rs`),
   `VKB_PIPE_THREADS` and `VKB_TRANSLATE_THREADS` (constants), `VKB_PRESENT_CALL` (off), `VKB_ROOT_VRAM` (off),
   `VKB_STATS` (pick always on or off), `VKB_SYNC` (precise only; global and title-all go), `VKB_TEX_LAZY` and
