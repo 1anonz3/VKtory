@@ -108,6 +108,12 @@ to translate or compile new shaders are exempt and reported separately.
   bind only on the GPU, with no host mapping (host mmap calls per boat run 650k -> 296k, mapping work 22.5 -> 15.8 s).
   What is left is the GPU side: `vkQueueBindSparse` takes ~37 s summed over ~97k flushes (~0.38 ms each). Fewer,
   larger merged bind flushes are the next lever.
+  **The 1% lows are these waits (Seen on: b129dd461 and the in-place fix 363e704d6, RX 9070 XT, boat start, 300 world
+  s each):** the renderer was blocked on a deferred remap at presents for 12.4 s (main, longest 334 ms) and 10.5 s
+  (fix, longest 217 ms); 8,452 and 8,960 remaps released, 7.8 and 7.1 ms each from release to done, longest 355 and
+  534 ms (vk.log "deferred remaps released"). Shader compilation is not a cause there: the pipeline warm-up makes the
+  whole store in ~2-3 s and the runs show 8 pipeline stalls in all. So the frame-time spikes come from remaps, and this
+  task plus "Remap release behind the submission thread" are what removes them.
 - **Start:** `greenfield/umem/src/` (binds, views), `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/boat30.md`, `docs/learnings/stream-spikes.md`.
 
@@ -453,8 +459,12 @@ to translate or compile new shaders are exempt and reported separately.
   Proposed shape: two mutable family bindings as vkd3d-proton's `VKD3D_BINDLESS_MUTABLE_TYPE_SPLIT_RAW_TYPED`
   (`state.c` ~8174-8203): images at `heap_slots`, buffers (both texel types, SSBO, UBO) at `heap_slots + RAW_TWIN`;
   4,589,577 per stage (01688/01687/03428 go), set 0 89 MiB, 3 write positions instead of 9, nulls per family.
-  Open before a game run: structured reads of a non-R32 texel-form descriptor. **Design decision open (the
-  maintainer's: two families, one array, raw records or raw addresses), before any code.**
+  Open before a game run: structured reads of a non-R32 texel-form descriptor.
+  **Decided (maintainer, 2026-12-01): two mutable families now (PR #68's shape); `VK_EXT_descriptor_heap` later,
+  with the new shader translator, as an optional path with the two families kept as the fallback (AGENTS.md
+  "optional device feature" rule).** One strict array (a cross-family read faults the GPU) and raw records or
+  addresses (a lowering change in every shader) are not taken now. RADV 26.3 offers `VK_EXT_descriptor_heap` unless
+  `RADV_DEBUG=noheap`.
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
