@@ -968,6 +968,17 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   remap or come after it. `greenfield/vkback/src/maporder.rs` (`check`, `release_and_wait`), `live.rs`
   (`remap_reached`, `held`); `docs/learnings/map-order.md`.
 
+### Shadows flicker on a character in the boat start cutscene (Regression, since 2026-11-30)
+- **Goal:** the shadows on characters in cutscenes are as stable as before 2026-11-30 (no frame-to-frame flicker).
+- **Known (Seen on: 63a18bf, RX 9070 XT, boat start, the cutscene before the deck):** the maintainer saw the
+  shadows on a character's face flicker in the cutscene; about 24 h earlier (main of 2026-11-30 ~19:00,
+  before #12) they did not. Not yet narrowed down. Changes in that window that touch shadows or what shaders read:
+  #22 (wave-wide loops, distant-shadow LDS stack), #36 (BVH node loads), #75 / TRANSLATOR_VERSION 13 (picked
+  constant buffers), #76 (resource-0 image views as null), #77 (one format table), #34 (descriptor layout size),
+  #48/#116 (slot read cache), #127 (heap sync batching), #110 (one xmem view per page).
+- **Start:** one RenderDoc capture of a frame with the wrong shadow first (`docs/tools.md` "RenderDoc frame
+  capture"), then the builds of each merge kept on the maintainer's machine for a bisect.
+
 ### Linear textures no longer in place (Regression, since #30)
 - **Goal:** linear textures are bound over their title memory again (no fill, no copy) wherever the console's
   layout matches, with a valid bind.
