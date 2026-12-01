@@ -312,10 +312,6 @@ to translate or compile new shaders are exempt and reported separately.
   - A colour attachment whose view format differs from the pipeline's (`B10G11R11_UFLOAT` view, `A2B10G10R10_UNORM`
     pipeline: `vkCmdDraw-dynamicRenderingUnusedAttachments-08910`), issue #37. Seen on: 73ee0ab (RX 6800 XT, not the
     house scene).
-  - Thread safety: `vkDeviceWaitIdle` on the live thread (teardown, swapchain recreate: `present.rs`, `lib.rs`) while
-    umem's bind thread is in `vkQueueBindSparse` (`UNASSIGNED-Threading-MultipleThreads-Write`, issue #38). Making the
-    bind thread wait can hang (queued work waits on the binds); waiting on the live thread's own fences instead of
-    the device is the likely way. Seen on: 19862d4.
 - **Start:** the validation run in `docs/tools.md` ("Vulkan validation run"); `greenfield/vkback/src/dev.rs`
   (device features), `greenfield/vkback/src/layout.rs`, `greenfield/vkback/src/present.rs`.
 
