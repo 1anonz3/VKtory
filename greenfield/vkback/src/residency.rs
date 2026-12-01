@@ -41,9 +41,8 @@ impl VulkanBackend {
         }
         match self.make_image(&d, id, Some(k)) {
             Ok(i) => {
-                self.images.insert(id, i);
+                self.image_made(id, i);
                 self.lazy.remove(&id);
-                self.unnamed.insert(id, (std::time::Instant::now(), self.frame_no));
                 Ensured::Made
             }
             Err(e) => {
@@ -162,10 +161,9 @@ impl VulkanBackend {
     }
 
     /// Textures spilled to GTT come back to VRAM when the card has room again: with the card more than 7 % of
-    /// its budget under its line, idle GTT textures (5 s) are let go, at most 64 MB every 30th present (the idle
-    /// list is sorted each time) and never past 5 % under the line, and made again in VRAM at their next use
-    /// (`texture_place`). Before each line freed its
-    /// own memory, letting them go for the card's line did this by accident.
+    /// its budget under its line, idle GTT textures (5 s) are let go, at most 64 MB every 30th present and never
+    /// past 5 % under the line, and made again in VRAM at their next use (`texture_place`). Before each line freed
+    /// its own memory, letting them go for the card's line did this by accident.
     fn back_to_vram(&mut self, ov: i64, pct: i64) -> bool {
         if ov >= -7 * pct || self.life.gtt.is_empty() || !self.frame_no.is_multiple_of(30) {
             return false;
@@ -173,25 +171,40 @@ impl VulkanBackend {
         self.let_go((-ov - 5 * pct).min(64 << 20), 5000, true)
     }
 
+    /// Texture `id` has image `img` now: every image of a texture goes in here, so its idle entry is filed
+    /// under the memory it is in (`idle.rs`). Live only: nothing sweeps outside the live renderer.
+    pub(crate) fn image_made(&mut self, id: u64, img: crate::Img) {
+        self.images.insert(id, img);
+        if self.live {
+            self.unnamed_now(id);
+        }
+    }
+
+    /// `id` is unnamed from now on (no slot names it), filed under its image's memory (`idle.rs`).
+    pub(crate) fn unnamed_now(&mut self, id: u64) {
+        let gtt = self.images.get(&id).is_some_and(|i| self.life.gtt.contains_key(&i.image));
+        let mem = if gtt { crate::idle::Mem::Gtt } else { crate::idle::Mem::Vram };
+        self.unnamed.insert(id, std::time::Instant::now(), self.frame_no, mem);
+    }
+
     /// Lets go up to `to_free` bytes of textures in GTT (`gtt`) or VRAM that no slot names, idle `ms` and 4
-    /// frames, oldest first. Whether it ran.
-    fn let_go(&mut self, mut to_free: i64, ms: u128, gtt: bool) -> bool {
+    /// frames, oldest first. Whether it ran. Walks only the entries of that memory idle `ms` or longer, oldest
+    /// first, and stops once enough is freed (`idle.rs`): no scan and sort of every unnamed texture.
+    fn let_go(&mut self, mut to_free: i64, ms: u64, gtt: bool) -> bool {
         let frame = self.frame_no;
-        let mut idle: Vec<(std::time::Instant, u64)> = self
-            .unnamed
-            .iter()
-            .filter(|&(_, &(at, f))| frame.saturating_sub(f) >= 4 && at.elapsed().as_millis() >= ms)
-            .map(|(&id, &(at, _))| (at, id))
-            .collect();
-        idle.sort_unstable();
-        for (_, id) in idle {
-            if to_free <= 0 {
-                break;
+        let mem = if gtt { crate::idle::Mem::Gtt } else { crate::idle::Mem::Vram };
+        let Some(cut) = std::time::Instant::now().checked_sub(std::time::Duration::from_millis(ms)) else { return true };
+        let mut after = None;
+        while to_free > 0 {
+            let Some((n, id, f)) = self.unnamed.next_idle(mem, after, cut) else { break };
+            after = Some(n);
+            if frame.saturating_sub(f) < 4 {
+                continue;
             }
             if self.images.get(&id).is_some_and(|i| self.life.gtt.contains_key(&i.image) != gtt) {
                 continue;
             }
-            self.unnamed.remove(&id);
+            self.unnamed.remove(id);
             if !self.evictable(id) || self.naming.contains_key(&id) {
                 continue;
             }
@@ -264,7 +277,7 @@ impl VulkanBackend {
                 by.entry(at >> 28).or_default()[usize::from(!written)] += end.saturating_sub(at);
             }
             let parts: Vec<String> = by.iter().map(|(b, [w, r])| format!("{:#x}: written {} sampled {}", b << 28, w >> 20, r >> 20)).collect();
-            format!("{report}; placed textures by address (MB): {}", parts.join(", "))
+            format!("{report}; placed textures by address (MB): {}; {}", parts.join(", "), self.rtsize_report())
         };
         format!("images own memory {own} (~{} MB), bound in place over title memory {inp} (~{} MB), in the arena {ar} (~{} MB; GPU-written {ar_t} ~{} MB, texture copies {} ~{} MB); retired, not freed yet {retired} (~{} MB); kept for the slots showing them {} (~{} MB); depth twins {}; temporary buffers ~{} MB; arena blocks {blocks} ({} MB free, {} MB of it in GTT blocks, {empty} empty, largest free range {} MB){heaps}; CPU uploads {} ({} MB); copies of views not on 4 bytes: {} held ({} KB), {} made, {} written back{report}", own_b >> 20, inp_b >> 20, ar_b >> 20, ar_t_b >> 20, ar - ar_t, (ar_b - ar_t_b) >> 20, retired_b >> 20, self.kept_shown.len(), kept_b >> 20, self.twins.len(), temps >> 20, free >> 20, gtt_free >> 20, largest >> 20, self.cpu_uploads.0, self.cpu_uploads.1 >> 20, self.exact.usage().0, self.exact.usage().1 >> 10, self.exact_copies, self.exact_backs)
     }

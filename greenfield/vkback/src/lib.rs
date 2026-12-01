@@ -52,12 +52,15 @@ mod texcheck;
 mod flatviews;
 mod clear;
 mod placed;
+mod targets;
+mod rtsize;
 mod bufview;
 mod descjob;
 mod slotwrite;
 mod skiplist;
 mod pixprobe;
 mod imgview;
+mod idle;
 mod residency;
 mod srclife;
 mod fill;
@@ -330,10 +333,7 @@ pub struct VulkanBackend {
     placed_ids: HashMap<(u64, [u32; 14]), u64>,
     placed_next: u64,
     /// Live: textures the GPU writes, by the address of their memory (`alias_at`).
-    targets_at: BTreeMap<u64, u64>,
-    /// How many addresses of `targets_at` name each id (`target_at`): `destroy_object` scans
-    /// `targets_at` only for an id it holds.
-    target_ids: HashMap<u64, u32>,
+    targets: targets::Targets,
     /// The keys of `attach_cache` by image, for `destroy_object`. `destroy_object` scanned every attachment
     /// view and every GPU-written texture's address for each object gone; superseded placed textures go by the
     /// thousand in the stream-in. These two indexes name what to remove; the same entries go. It was the A/B
@@ -359,7 +359,7 @@ pub struct VulkanBackend {
     /// slots name each image, the images no slot names (since when, which frame), the frame count.
     lazy: HashMap<u64, (ResourceDesc, frame::texture::TexKey)>,
     naming: HashMap<u64, u32>,
-    unnamed: HashMap<u64, (std::time::Instant, u64)>,
+    unnamed: idle::Unnamed,
     frame_no: u64,
     room_at: (std::time::Instant, bool),
     /// When the command pool was last trimmed (`trim_pool`).
@@ -757,8 +757,7 @@ impl VulkanBackend {
                 tex: None,
                 placed_ids: HashMap::new(),
                 placed_next: 0,
-                targets_at: BTreeMap::new(),
-                target_ids: HashMap::new(),
+                targets: Default::default(),
                 attach_of: HashMap::new(),
                 placed_at: BTreeMap::new(),
                 held_from: HashMap::new(),
@@ -768,7 +767,7 @@ impl VulkanBackend {
                 slot_img: Vec::new(),
                 lazy: HashMap::new(),
                 naming: HashMap::new(),
-                unnamed: HashMap::new(),
+                unnamed: Default::default(),
                 frame_no: 0,
                 room_at: (std::time::Instant::now(), true),
                 pool_trimmed: std::time::Instant::now(),
@@ -1916,9 +1915,7 @@ impl VulkanBackend {
     fn used_now(&mut self, id: u64) {
         // Row 5 parity question: a partly filled texture used as a copy's source (data, not only sampled).
         self.life.partial_copied += u64::from(self.texw.is_partial(id));
-        if let Some(u) = self.unnamed.get_mut(&id) {
-            *u = (std::time::Instant::now(), self.frame_no);
-        }
+        self.unnamed.touch(id, std::time::Instant::now(), self.frame_no);
     }
 
     /// Debug (VKB_MSDEBUG): a mesh shader that also stores every SV_Position component into a host-visible buffer
@@ -3299,7 +3296,7 @@ impl Backend for VulkanBackend {
                     }
                     match self.make_image(&d, obj.id, Some(frame::texture::TexKey::Object(obj.id))) {
                         Ok(i) => {
-                            self.images.insert(obj.id, i);
+                            self.image_made(obj.id, i);
                             // Written by the GPU: what views placed at its address show (`alias_at`).
                             if d.flags & 7 != 0
                                 && let Some(a) = r.address.or(obj.addresses.first().copied()).or_else(|| r.heap.and_then(|(h, off)| self.cfg.heap_addrs.get(&h).map(|b| b + off)))
@@ -3307,10 +3304,7 @@ impl Backend for VulkanBackend {
                                 if a == 0 {
                                     self.at_zero.2 += 1;
                                 }
-                                self.target_at(a, obj.id);
-                            }
-                            if self.live {
-                                self.unnamed.insert(obj.id, (std::time::Instant::now(), self.frame_no));
+                                self.targets.insert(a, obj.id);
                             }
                         }
                         Err(e) => self.note("image creation failed", || format!("{:#x}: {e}", obj.id)),
@@ -3370,13 +3364,10 @@ impl Backend for VulkanBackend {
         }
         self.twin_slots.retain(|_, v| v.0 != id);
         self.texback_gone(id);
-        // (Scanned only for an id it holds, `target_ids`; every insert goes through `target_at`.)
-        if self.target_ids.remove(&id).is_some() {
-            self.targets_at.retain(|_, v| *v != id);
-        }
+        self.targets.remove(id);
         self.naming.remove(&id);
         crate::slotwrite::destroyed(id, self.frame_no);
-        self.unnamed.remove(&id);
+        self.unnamed.remove(id);
         self.buffers.remove(&id);
         self.pipelines.remove(&id);
         // A pipeline being made for it is dropped when it comes (`collect_made`).
@@ -3446,6 +3437,7 @@ impl Backend for VulkanBackend {
     fn set_targets(&mut self, t: &[TargetRef], depth: Option<TargetRef>) {
         self.rec.targets.clear();
         self.rec.targets.extend_from_slice(t);
+        self.targets.bound(t.iter().chain(depth.as_ref()).map(|r| r.resource), self.frame_no);
         // The read-only planes of the DSV: the draws' depth writes and stencil write mask
         // (`pipestate::ListState::record`, as vkd3d-proton command.c:15350).
         let ro = depth.as_ref().and_then(|d| d.desc).map_or((false, false), |w| viewdesc::dsv_read_only(&w));

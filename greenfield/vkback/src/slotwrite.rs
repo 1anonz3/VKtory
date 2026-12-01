@@ -313,7 +313,7 @@ impl VulkanBackend {
                 self.pf("be:   placed: key, alias_at", ta);
                 if address == 0 {
                     // Diagnostic: views at address 0, and those a target registered at 0 answers
-                    // (`targets_at` holds one id per address: a shared key, not an identity).
+                    // (`targets` holds one id per address: a shared key, not an identity).
                     self.at_zero.0 += 1;
                     if alias.is_some() {
                         self.at_zero.1 += 1;
@@ -359,8 +359,7 @@ impl VulkanBackend {
                     self.pf("be:  of which placed image creation (write_view)", t1);
                     match made {
                         Ok(i) => {
-                            self.images.insert(id, i);
-                            self.unnamed.insert(id, (std::time::Instant::now(), self.frame_no));
+                            self.image_made(id, i);
                             let ta = crate::tick::Tick::now();
                             self.supersede_placed(id, address, *r, addr - u64::from(index) * 32);
                             self.pf("be:   placed: supersede_placed", ta);
@@ -368,7 +367,7 @@ impl VulkanBackend {
                                 if address == 0 {
                                     self.at_zero.2 += 1;
                                 }
-                                self.target_at(address, id);
+                                self.targets.insert(address, id);
                             }
                         }
                         Err(e) => {
@@ -629,7 +628,7 @@ impl VulkanBackend {
             *n = n.saturating_sub(1);
             if *n == 0 {
                 self.naming.remove(&old);
-                self.unnamed.insert(old, (std::time::Instant::now(), self.frame_no));
+                self.unnamed_now(old);
             }
         }
         if let Some(id) = new {
@@ -655,7 +654,7 @@ impl VulkanBackend {
                 slots.sort_unstable();
                 slots.dedup();
             }
-            self.unnamed.remove(&id);
+            self.unnamed.remove(id);
         }
     }
 

@@ -135,24 +135,48 @@ fn swizzle_of(desc: &ResourceDesc) -> Option<Swizzle> {
     })
 }
 
+/// Dimension, width, height, depth (3D, else 1) and layers (1 for 3D) of a texture description; `None` for buffers
+/// and descriptions that make no texture.
+fn shape(desc: &ResourceDesc) -> Option<(Dimension, u32, u32, u32, u32)> {
+    if desc.is_buffer() || !(2..=4).contains(&desc.dimension) {
+        return None;
+    }
+    let dimension = match desc.dimension {
+        2 => Dimension::Tex1d,
+        3 => Dimension::Tex2d,
+        _ => Dimension::Tex3d,
+    };
+    let width = u32::try_from(desc.width).ok()?;
+    Some(if dimension == Dimension::Tex3d {
+        (dimension, width, desc.height, u32::from(desc.depth_or_array), 1)
+    } else {
+        (dimension, width, if dimension == Dimension::Tex1d { 1 } else { desc.height }, 1, u32::from(desc.depth_or_array.max(1)))
+    })
+}
+
+/// The console's layout of a texture description: its data planes (depth, then stencil) and their size, without
+/// the compression metadata (`tiling::Texture`'s shortcut). `None` where the description makes no texture or has
+/// no swizzle mode with a layout.
+pub fn console_layout(desc: &ResourceDesc) -> Option<tiling::Texture> {
+    let (dimension, width, height, depth, layers) = shape(desc)?;
+    tiling::Texture::new(&TextureDesc {
+        dimension,
+        width,
+        height,
+        depth_or_array: if dimension == Dimension::Tex3d { depth } else { layers },
+        mips: u32::from(desc.mips),
+        format: desc.format,
+        samples: desc.samples.max(1),
+        swizzle: swizzle_of(desc)?,
+    })
+    .ok()
+}
+
 impl TextureInfo {
     /// Builds the info of a texture description; `None` for buffers and
     /// descriptions that make no texture.
     pub fn build(key: TexKey, desc: ResourceDesc, address: Option<u64>, host: Option<(usize, &HostTexture)>, seq: u64) -> Option<TextureInfo> {
-        if desc.is_buffer() || !(2..=4).contains(&desc.dimension) {
-            return None;
-        }
-        let dimension = match desc.dimension {
-            2 => Dimension::Tex1d,
-            3 => Dimension::Tex2d,
-            _ => Dimension::Tex3d,
-        };
-        let width = u32::try_from(desc.width).ok()?;
-        let (height, depth, layers) = if dimension == Dimension::Tex3d {
-            (desc.height, u32::from(desc.depth_or_array), 1)
-        } else {
-            (if dimension == Dimension::Tex1d { 1 } else { desc.height }, 1, u32::from(desc.depth_or_array.max(1)))
-        };
+        let (dimension, width, height, depth, layers) = shape(&desc)?;
         let mips = desc.mip_levels();
         let sw = swizzle_of(&desc);
         let tiling = match sw {
@@ -163,19 +187,7 @@ impl TextureInfo {
             None => Tiling::Unknown(desc.layout),
         };
         let fmt = tiling::format(desc.format);
-        let layout = sw.and_then(|swizzle| {
-            tiling::Texture::new(&TextureDesc {
-                dimension,
-                width,
-                height,
-                depth_or_array: if dimension == Dimension::Tex3d { depth } else { layers },
-                mips: u32::from(desc.mips),
-                format: desc.format,
-                samples: desc.samples.max(1),
-                swizzle,
-            })
-            .ok()
-        });
+        let layout = console_layout(&desc);
         let tiled_bytes = layout.as_ref().map(|t| t.planes[0].layout.size);
         let (mut element_bytes, block) = fmt.map_or((0, 1), |f| (f.bytes, f.block));
         let mut contents_format = desc.format;
