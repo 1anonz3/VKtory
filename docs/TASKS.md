@@ -374,6 +374,15 @@ to translate or compile new shaders are exempt and reported separately.
   renderer's ~37 ms a present; the ~170k slots the title rewrites a frame also cost ~13 ms on the title's submitting
   thread (victory-gpu `sync_heaps`) before vkback sees them. One array takes out both halves. Seen on: 1da3463
   (a contributor build with open PRs, not main).
+- **Feasibility (issue #57, a contributor's pass on the reference card):** RADV accepts set 0 as one mutable binding
+  of `heap_slots + RAW_TWIN` = 3,342,336 with all seven types in its list: stride 32 bytes, layout 106,954,752 bytes,
+  ~3.34M per stage, under the limit (probe in PR #68). The backend half (extension, feature, one binding, 32-byte
+  records) is easy. **The blocker is the translator:** dxil-spirv makes one bindless `OpVariable` per (kind, format,
+  descriptor type) at the binding dxil-probe's remapper gives it (`greenfield/vkback/tools/probe.cpp`, `B_SAMPLED=0 ..
+  B_UBO=6`), and differently typed variables on one binding are not allowed in SPIR-V. So the port needs either
+  (1) one bindless variable of raw 32-byte records with the shader reading the type (a lowering change in our
+  dxil-probe / dxil-spirv path), or (2) a raw-device-address descriptor scheme without those variables, or
+  `VK_EXT_descriptor_heap`. **Design decision open (the maintainer's), before any code.**
 - **Design notes:** issue #57 has a checklist (one mutable binding of `heap_slots + RAW_TWIN`, the translator's
   binding constants, `maxMutableDescriptorSize`, null records per type, `SlotMasks`, translator version + store diff).
 - **Seen on:** a535d5c (validation run of PR #34).
