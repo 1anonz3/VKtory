@@ -5,6 +5,7 @@
 //! Both run over the Rust sources of `ROOTS`. Their data lives in `greenfield/tools/policy/`:
 //! - `oversize.txt`: files over the 1,500-line limit, each with the count it had when listed.
 //!   A listed file fails when it grows past that count, an unlisted one when it passes 1,500.
+//!   An entry with ` -- reason` is an exception (one responsibility too large to split, rule 4).
 //!   Files over 800 lines are printed as a warning (`cargo test --test policy -- --nocapture`).
 //! - `toggles.txt`: every environment variable the code reads. An unlisted one fails, and so
 //!   does an entry no code reads any more. An entry marked `runtime` (third word) must be a
@@ -114,6 +115,11 @@ fn file_size() {
     let listed: BTreeMap<String, usize> = entries(&policy_file("oversize.txt"))
         .map(|l| {
             let (n, p) = l.split_once(char::is_whitespace).unwrap_or_else(|| panic!("oversize.txt: bad line {l:?}"));
+            // `COUNT PATH -- reason`: an exception (one responsibility too large to split, rule 4) names its reason.
+            let p = p.split_once(" -- ").map_or(p, |(p, why)| {
+                assert!(!why.trim().is_empty(), "oversize.txt: an exception without a reason in {l:?}");
+                p
+            });
             (p.trim().to_owned(), n.parse().unwrap_or_else(|_| panic!("oversize.txt: bad count in {l:?}")))
         })
         .collect();

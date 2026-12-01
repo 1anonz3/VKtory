@@ -37,9 +37,13 @@ the platform layer, not emulation.
    at our own code by function or file name, never by line number, which goes stale with the next edit
    (PR #15).
 4. **File size:** a warning above 800 lines, a build failure above 1,500 lines (tests excluded). Split
-   by responsibility, not by line count. *Check:* vkback's `tests/policy.rs`; current offenders are
-   allowlisted with their line counts in `greenfield/tools/policy/oversize.txt` and fail only when
-   they grow.
+   by responsibility, not by line count: when a file is too large, name the responsibilities it holds
+   and move each into its own file. Moving a few functions or squeezing lines to get under a count is
+   not a split. A file that really holds one responsibility too large to split gets an exception: its
+   line in `oversize.txt` carries ` -- <why it cannot be split>`, and the maintainer approves it.
+   *Check:* vkback's `tests/policy.rs`; current offenders are listed with their line counts in
+   `greenfield/tools/policy/oversize.txt` (debt without a reason, exceptions with one) and fail when
+   they grow; a debt count is never raised.
 5. **No silent drops.** Every skipped, nulled, clamped or dropped operation is either documented console
    or reference behaviour, quoted at the site (rule 9b), or an error (rule 9); there is no third kind of
    "counted fallback". What D3D or vkd3d-proton simply does (a render area clipped to the smallest target)
