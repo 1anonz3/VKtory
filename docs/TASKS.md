@@ -324,6 +324,25 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `docs/learnings/parity.md` ("Ranked gaps"), `greenfield/vkback/src/pipestate.rs`,
   `greenfield/vkback/src/viewdesc.rs`.
 
+### Descriptor heap as one array, not seven typed ones
+- **Goal:** the title's descriptor heap maps to Vulkan the way the console has it: one array whose slots hold any
+  kind of view, within the device's `maxPerStageResources` (8,388,606).
+- **Known:** the console's heap is plain memory (slot × 32 bytes) with no declared size and no types. Vulkan arrays are
+  typed and sized in the layout, so vkback declares one array per descriptor type (set 0, bindings 0-6), each
+  `heap_slots` long (1,245,184, the count the title passes to `CreateDescriptorHeap`), plus the raw twins on
+  bindings 4/5. Every slot is reserved once per type although it holds one view at a time: 12,910,592 descriptors per
+  stage after PR #34, 54 % over the limit (the per-stage validation errors in "Vulkan validation errors"). RADV accepts
+  it today; another driver may refuse the pipelines. The layout is made at startup, before the title creates its
+  heap, so `heap_slots` is a constant checked against the title's count.
+- **Options:** `VK_EXT_mutable_descriptor_type` (one array of mutable descriptors, as vkd3d-proton does), or
+  `VK_EXT_descriptor_heap` (D3D12-style heaps without typed arrays or a declared size, the closer match to the
+  console). RADV on the reference system offers both. Check what each needs from victory-shader's descriptor
+  addressing and the raw twins before choosing; the change touches every translated shader (TRANSLATOR_VERSION bump,
+  whole-store diff).
+- **Seen on:** a535d5c (validation run of PR #34).
+- **Start:** `greenfield/vkback/src/layout.rs`, `desc_counts` (`lib.rs`), `descjob.rs`; vkd3d-proton's
+  mutable-descriptor setup (`device.c`, `resource.c`).
+
 ### Descriptors read at record time
 - **Goal:** answer whether snapshotting descriptor words when a list is recorded differs from the console, whose
   GPU reads them from memory at execution.
