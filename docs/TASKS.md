@@ -476,8 +476,9 @@ to translate or compile new shaders are exempt and reported separately.
 ### CopyResource onto itself
 - **Goal:** find out why the title calls CopyResource with the same resource as source and destination
   (D3D12 requires two different resources; vkback skips it, the console's result, and reports it loudly:
-  "CopyResource onto itself").
-- **Known:** seen in a contributor's validation run (`VUID-vkCmdCopyImage-pRegions-00124` before PR #24), not yet
+  "CopyResource onto itself (skipped: the result is unchanged bytes)").
+- **Known:** seen in a contributor's validation run (`VUID-vkCmdCopyImage-pRegions-00124` before PR #24), and in
+  player runs on the RX 6650 XT (issue #103 on d1d6f39: 19 in 150 s; issue #75 on a2a073a, Series X: 14), not yet
   in ours. The picture does not depend on it: the bytes stay as they were.
 - **First:** check our side before calling it a title bug: the HLE decoding of the console call's arguments (which
   registers or stack slots hold destination and source; does the console form take extra arguments?) and that both
