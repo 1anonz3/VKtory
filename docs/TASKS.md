@@ -277,6 +277,14 @@ to translate or compile new shaders are exempt and reported separately.
   slots retried after a refusal reach 55k: textures are refused, refilled and refused again. Refused textures stay
   empty (black), which fits the faces and rooms. The same mechanism is a suspect for "Black world after long
   sessions" (whose Known already says to force it with a smaller VRAM budget): an 8 GB card may be its fastest repro.
+  **Second card (issue #106, Seen on: f104060):** RX 7600 XT (RDNA3, 8 GB), Ryzen 5 9600X, 1080p window, Series X:
+  the world at 2-3 fps, 280-350 ms a frame recording and submitting lists (reference: ~33 ms) and 340-380 ms on the
+  GPU at ~7,000 draws; the same refill counters (`refill put off: none of its memory is mapped` +50,851 a window,
+  `partly unmapped` +52,255); blocky wrong-texture tiles, characters flashing white or black. At the first 3D frames
+  the arena holds ~4.2 GB of images, 4.0 GB of them GPU-written: the same as on the reference card (prison30.md:
+  ~4.0 GB, 1,189 images; the title's targets at its own resolution, not the window's), so not a leak, but half of
+  an 8 GB card before any texture. Not known yet: whether the 300 ms of recording is waiting for memory (image
+  memory or arena blocks waited for) or work.
 - **Start:** `greenfield/vkback/src/slotwrite.rs` ("texture refused (VRAM budget)"), `greenfield/vkback/src/residency.rs`,
   `greenfield/vkback/src/arena.rs`; "Memory placement: VRAM vs GTT" above.
 
@@ -526,6 +534,8 @@ to translate or compile new shaders are exempt and reported separately.
   ~16 s after the world, 0.75 s after a turn, during a burst of first-bind pipelines and shader translations for
   newly visible geometry (the last present was the frame before the burst); nothing in the validation log, the loud
   summary or dmesg. Each new view direction brings such a burst, so it is a repro, not one key.
+  Also on an RX 7600 XT (RDNA3, 8 GB; issue #106, Seen on: f104060): 2 of 2 runs exit 1 one to two minutes after the
+  world, with no line in log.txt or vk.log and only the known lane-branch counter in loud.txt.
 - **Start:** `apps/victory/src/run.rs`, `crates/victory-loader/src/windows.rs` (`spawn_main`),
   `crates/victory-hle/src/modules/kernel.rs`.
 
@@ -859,6 +869,14 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Goal:** a clean test run.
 - **Known:** a victory-hle save-game link-limit test needs an NTFS temp folder; an xmem test is flaky (failed 1 of
   2); the victory-gpu root-signature tests (see Slim victory-gpu).
+  **The flaky xmem test found a real bug (issue/PR #109):** in `a_title_thread_goes_on_using_the_rest_of_a_view` a
+  title thread increments a counter on page 0 of a view while pages 3, 2, 1 are unmapped and mapped again; about 1 run
+  in 10 the thread reads an *older* value of its own counter (exact-equality assertion fails with a stale read; the
+  other flake, `stop` set before the thread started, is a test race and fixed in #109). An older value means a write
+  to page 0 was lost while other pages of the same view were remapped. On the console the page is never given up
+  (the test's own doc), so this is title memory losing a write: likely the remap rebuilds or copies the view's
+  mapping instead of touching only the remapped pages. Rule 32: find and fix it; the assertion stays exact.
+  Start: `crates/victory-hle/src/modules/xmem.rs` (`XMemMapPhysicalPages` with a null page list on part of a view).
 - **Start:** `crates/victory-hle/src/modules/xgamesave.rs`, `crates/victory-hle/src/modules/xmem.rs`.
 
 ---
