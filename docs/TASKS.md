@@ -289,11 +289,11 @@ to translate or compile new shaders are exempt and reported separately.
 - **Goal:** the title's Series S version (`--console series-s`) runs as on a real Series S, as the Series X version
   runs as on a Series X (AGENTS.md "Goal", maintainer 2026-12-01).
 - **Known:** the launcher passes `--console series-s` through to the title (victory-hle `xgame.rs`), but
-  `tools/play.sh` has no switch for it (issue #43 passed it by hand), and no reference scene, screenshot set or
-  validation run covers it here; every run and measurement of ours so far is the Series X version. A contributor's
+  `tools/play.sh` selects it with `VKTORY_CONSOLE=series-s` since PR #74 (the run folder's `console.txt` says
+  which version ran); no reference scene, screenshot set or validation run covers it here yet; every run and measurement of ours so far is the Series X version. A contributor's
   Series S validation run (issue #67) found one error the Series X version does not show (07033, fixed by PR #69). Issue #43 measured Series S
   mode on the reference card: the geometry passes scale with its lower resolution, the RT/GI walkers do not.
-- **Next:** a `play.sh`/run-script switch for the Series S version; then the standard scenes, the validation run
+- **Next:** the standard scenes, the validation run
   and loud summary in Series S mode, and a list of what differs from the Series S console.
 - **Start:** `crates/victory-hle/src/modules/xgame.rs`, `tools/play.sh`, `docs/SCENES.md`.
 
