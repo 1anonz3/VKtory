@@ -285,6 +285,8 @@ to translate or compile new shaders are exempt and reported separately.
   ~4.0 GB, 1,189 images; the title's targets at its own resolution, not the window's), so not a leak, but half of
   an 8 GB card before any texture. Not known yet: whether the 300 ms of recording is waiting for memory (image
   memory or arena blocks waited for) or work.
+  #111 (the GTT line no longer counts free arena-block bytes as used) may reduce the refusals here: recheck both
+  8 GB reports on main after 1325b2f.
 - **Start:** `greenfield/vkback/src/slotwrite.rs` ("texture refused (VRAM budget)"), `greenfield/vkback/src/residency.rs`,
   `greenfield/vkback/src/arena.rs`; "Memory placement: VRAM vs GTT" above.
 
@@ -295,6 +297,10 @@ to translate or compile new shaders are exempt and reported separately.
   leak), but fragmentation grows (free space inside blocks 0.8 -> 2.0 GB). Suspects: texture lifetime bookkeeping
   (about 11 maps per texture, four different let-go sequences), GI/irradiance cache state, remaps. Try to force it
   early with a smaller VRAM budget (an 8 GB card shows black faces and rooms within minutes: "8 GB cards" above).
+  **One cause fixed (#111):** the GTT line counted the free bytes inside GTT arena blocks as used; blocks are never
+  freed, so once a new GTT block pushed usage past the line it stayed past, and every texture after that was refused
+  (black) for the rest of the session. One player run before: 0 -> 1.4 million refusals; four runs after: none
+  (`docs/learnings/tex-letgo.md`). Not shown to be the whole cause: next, a 30+ minute run on main after 1325b2f.
 - **Start:** `greenfield/vkback/src/residency.rs`, `greenfield/vkback/src/srclife.rs`,
   `greenfield/vkback/src/placed.rs`; `docs/learnings/memory-timeline.md`, `docs/learnings/tex-letgo.md`.
 
