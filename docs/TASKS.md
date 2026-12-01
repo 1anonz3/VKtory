@@ -828,7 +828,8 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   a measure mode (no shots, build lock held, fixed world window), warm caches, shot points.
 - **Known:** the first version builds everything into one folder and starts a manual run with the standard
   switch set. The measurement helpers `greenfield/tools/frec/` (flight recorder reader, samplers) and
-  `greenfield/tools/gpuprof/` are in the repo; scene starts, the picture gate and the measurement harness are not.
+  `greenfield/tools/gpuprof/` are in the repo. Scene starts from a save: `tools/save.sh` and `play.sh`
+  `VKTORY_SAVE=<name>` (#117). The picture gate and the measurement harness are not in the repo yet.
   vkback finds rect-gs next to translate-dir; a translate-dir copied alone brings back a triangle-grid artifact.
 - **Start:** `tools/`, `docs/learnings/running-the-game.md`, `docs/learnings/picture-gate.md`, `docs/tools.md`.
 
