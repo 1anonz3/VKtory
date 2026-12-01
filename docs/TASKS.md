@@ -993,17 +993,25 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `greenfield/vkback/src/desccheck.rs`, `greenfield/vkback/src/cbpool.rs`;
   `docs/learnings/cmdpool-fault.md`, `docs/learnings/device-loss.md`.
 
-### An 11 s renderer stall: index slot reads and a remap wait on each other
-- **Goal:** slot reads at an Execute never wait for a remap's mapping work (or the reverse) for longer than the
-  mapping takes on its own.
+### The bind log write under its lock stalls every thread for seconds
+- **Goal:** writing the bind log (`UMEM_BINDLOG`) never blocks a thread that logs a bind; a slow disk costs log
+  lines (dropped and counted), never frames.
 - **Known (Seen on: the presentwait measurement build, greenfield/main + counters, RX 9070 XT, boat start 300 s;
   run <scratch>/presentwait/runs/m-boat, lat.txt):** once, at present ~846, one Execute took 11,380 ms, 11,374 ms of
   it in "slot_reads at Execute (index slots)". It overlapped remap 715154 on the streaming queue: taken 56 us after
   its release, done 11.4 s later, at the same moment the renderer went on ("page-mapping copy 715154 ... not done after
   5 s", given up 1, longest remap 11,395 ms). So the two most likely blocked each other (umem's locks or a bind flush);
-  not seen in the earlier 300 s boat runs (long-main, long-c). One occurrence: a hang risk, not yet explained.
-- **Start:** the lat trace of m-boat; the locks the slot reads take (`umem` lookups, `TitleMemory::locate`) against
-  the remapper's mapping work (`umem/src/binds.rs`, `mapping.rs`); a stack dump of both threads if it happens again.
+  not seen in the earlier 300 s boat runs (long-main, long-c).
+  **Second occurrence (presentwait b1, d7e770388, boat 300 s, world 142 s):** one Execute took 2,291 ms (renderer CPU
+  29.7 ms of it: blocked, not busy), the descriptor helper ("aside") 2,299 ms at the same time, no remap in flight.
+  **Cause, from the stats line of both runs:** "lock waits of the renderer: umem/src/bindlog.rs:46" 11,340.7 ms
+  (m-boat) and 2,290.2 ms (b1), with "bind flush: bind log write 2299.3 ms" and a system IO stall (PSI IO 1,133 ms in
+  b1's window; m-boat's window had heavy swapping, IO 2,136 s system-wide). `bindlog::line` writes the 64 KiB buffer
+  to `binds.txt` under the log's lock, so a slow disk write blocks every thread that logs a bind: the renderer, the
+  descriptor helper and the remapper's bind flush. Rule 31 (no run IO on a hot thread); the class is queue row 0t
+  (async-writes). Not remaps waiting on slot reads: the remap in m-boat waited on the same lock.
+- **Start:** `greenfield/umem/src/bindlog.rs` `line`/flush: hand the buffer to a writer thread, drop and count on
+  overflow (rule 31); `UMEM_BINDLOG` is set in every verify run (`<scratch>/verify/inner.sh`).
 
 ### Reads of pages while their remap is under way
 - **Goal:** no work of a remap's own queue reads title memory whose mapping that remap is changing; reads by other
