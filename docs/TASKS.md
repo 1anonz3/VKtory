@@ -1249,6 +1249,20 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Start:** `crates/victory-hle/src/modules/xmem.rs` (`address_range`), the loader's start-up before the first
   thread; `docs/learnings/wine-unixlib.md`, "Live guards on Wine thread stacks".
 
+### The title stops at start: its window class registration fails
+- **Goal:** the title's window comes up every start; when a host window call fails, our HLE says which call and
+  why (GetLastError), loudly, instead of the title's own assert.
+- **Known (Seen on: 816f48b23, house validation run vvl-rti-main, 2026-12-01; earlier on 11-27 to 11-29 builds):**
+  the title stops on its own `int3` at rva 0x19f4f58 (the check after 0x2478440) about 12 s into the start, right
+  after the window is made full screen and before the renderer thread exists; EXIT 3, no world. live-bridge.md
+  traced it to `RegisterClassExW` failing, with the window at 1024x576. Seen 4 times: twice right after a run that
+  reset the GPU, once after a device loss (perf-spikes.md, n3a), and today with no GPU reset before it: it started
+  8 s after the previous game (a manual play run) exited and handed over the GPU lock. Each rerun passed. Common
+  factor: a start shortly after another game process ended (its Wine/wineserver teardown?). The learnings called it "not a code bug, wait before rerunning", which leaves it without a cause.
+- **Start:** log `RegisterClassExW` / `CreateWindowExW` failures with GetLastError in the window path
+  (`crates/victory-hle/src/modules/lifecycle.rs` and the window module); then find what still holds the class
+  (a previous Wine process or wineserver state after a reset, a second instance in the same prefix).
+
 ### Renderer failure handling
 - **Goal:** a stopped renderer ends the process with the reason in the log and the exit code, instead of leaving the
   title waiting forever; a failed submit without device loss cannot leave a fence value that is never reached.
