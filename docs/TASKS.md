@@ -120,6 +120,10 @@ to translate or compile new shaders are exempt and reported separately.
 - **Known:** per present ~129k slot reads, ~84k slot-cache hits, ~33k writes, and ~11.5k slots that are "not a
   view", resolved again every frame because only resolved slots are cached. No single hot spot: `slot_reads`,
   slot cache `holds`, malloc, `decode_call`, umem lookups and `ViewTable::resolve` each take 3-7 %.
+  **PR #116 (merged):** resolving borrows the table (`ViewTable::resolve_ref`, no `View` clones or `Vec`s), one
+  cache lookup per slot (`Paged::slot_mut`), and the resource description parsed once: `slot_reads at Execute`
+  8.64 -> 7.91 ms a frame and renderer CPU -1.2 ms a frame (A/B/B/A, RX 9070 XT). The "not a view" re-resolves
+  are still open.
 - **Start:** `greenfield/vkback/src/live/slots.rs`, `greenfield/vkback/src/slotcache.rs`,
   `greenfield/vkback/src/slotwrite.rs`; `docs/learnings/prison30.md`, `docs/learnings/cpu-perf-1.md`.
 
