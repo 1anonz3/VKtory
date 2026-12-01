@@ -1259,9 +1259,10 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   reset the GPU, once after a device loss (perf-spikes.md, n3a), and today with no GPU reset before it: it started
   8 s after the previous game (a manual play run) exited and handed over the GPU lock. Each rerun passed. Common
   factor: a start shortly after another game process ended (its Wine/wineserver teardown?). The learnings called it "not a code bug, wait before rerunning", which leaves it without a cause.
-- **Start:** log `RegisterClassExW` / `CreateWindowExW` failures with GetLastError in the window path
-  (`crates/victory-hle/src/modules/lifecycle.rs` and the window module); then find what still holds the class
-  (a previous Wine process or wineserver state after a reset, a second instance in the same prefix).
+- **Start:** since e53bbaeda the title's `RegisterClassExA/W` and `CreateWindowExA/W` log a failure with
+  GetLastError and the class ("a window call of the title failed", `crates/victory-hle/src/modules/lifecycle.rs`):
+  at the next sighting read that line, then find what still holds the class (a previous Wine process or
+  wineserver state after a reset, a second instance in the same prefix).
 
 ### Held work can name an object whose id the title already reused
 - **Goal:** GPU work the renderer holds back (behind a remap or a wait) runs with the objects it was recorded
