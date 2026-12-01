@@ -272,6 +272,17 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/vkback/src/frec.rs`, `greenfield/wine/vkback-unix/src/lib.rs` (ptrace permission for
   dumps); `docs/learnings/boat30.md`.
 
+### umem's lib.rs holds six separable responsibilities
+- **Goal:** each of umem's responsibilities in its own module (AGENTS.md rule 4: split by responsibility and coupling).
+- **Known (rtinplace, 2026-12-01; its branch moves the chunk code to `chunk.rs`, lib.rs then 1,310 lines):** still in
+  `umem/src/lib.rs`: (1) device setup (`Memory::new`, ~220 lines of extension/feature choice, the `has_*` queries);
+  (2) the stale-unbind detector (`unbind_stale`, `retire_stale`, `check_sample`, `expire_stale`), which belongs with
+  `binds.rs` (`UMEM_LAZY_UNBIND`); (3) block suballocation (`alloc_piece`, `free_piece`, `alloc_extents`, `can_grow`,
+  budget); (4) title windows and mapping records (`window`, `insert_mapping`, `carve`, `set_runs_before`,
+  `check_range`, `host_range`, `check_reach`); (5) the lock-free lookups (`gpu_address_of`, `memory_of`, `kinds_in`,
+  `locate*`, `span_of`, `backing_of`, `committed_from`); (6) the warn sink and `slow_read`.
+- **Start:** one commit per responsibility, moves only, tests green after each.
+
 ### Small items
 - File polling for debug triggers runs on the renderer thread at every present (6-8 `stat` calls): move it to the
   screenshot request thread (`greenfield/vkback/src/live/present.rs`).
@@ -329,6 +340,11 @@ to translate or compile new shaders are exempt and reported separately.
   slots retried after a refusal reach 55k: textures are refused, refilled and refused again. Refused textures stay
   empty (black), which fits the faces and rooms. The same mechanism is a suspect for "Black world after long
   sessions" (whose Known already says to force it with a smaller VRAM budget): an 8 GB card may be its fastest repro.
+  **Missing BCPack tables give the same look (issues #103/#106 comments, Seen on: f0929d9 on 5930321, RX 7900 XTX
+  24 GB):** replaying one checkpoint with identical binaries and shader cache, `VICTORY_BCPACK_TABLES` pointing at
+  a missing file made DirectStorage reject BCPack reads, and an early indoor cutscene's face and wall plus the wall
+  around a window showed square-grained corruption; with the tables loaded both rendered cleanly. So on a retest of
+  the 8 GB symptoms, first check that the tables loaded, then the refusal and mapping counters.
   **Second card (issue #106, Seen on: f104060):** RX 7600 XT (RDNA3, 8 GB), Ryzen 5 9600X, 1080p window, Series X:
   the world at 2-3 fps, 280-350 ms a frame recording and submitting lists (reference: ~33 ms) and 340-380 ms on the
   GPU at ~7,000 draws; the same refill counters (`refill put off: none of its memory is mapped` +50,851 a window,
@@ -1128,7 +1144,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   rest of the cutscene (not a one-frame drop), so something that is missing stays missing: a draw never made or
   always skipped, geometry or a resource that never arrives. The maintainer has seen it before now and then, so it
   is intermittent between runs. Draws dropped while their pipeline is made: 0 in that run. Not yet rechecked on
-  main (rule 37).
+  main (rule 37). **Also seen by a contributor (issues #122/#123, Seen on: f0929d9, a local build on 5930321, RX 7900
+  XTX, Series X, BCPack tables loaded):** after ~30 min of outdoor play a character's upper-body outfit was invisible
+  (background through it; head, trousers, bag and strap rendered) at two F9 marks 4.4 s apart, from different angles.
+  Around the marks: `show_new_later` rising, no new retry nulls, no new no-address/no-content creations, "partly
+  unmapped" textures rising. Not tied to a draw or image yet.
 - **Start:** the F9 mark's stats window in b2's vk.log (draws skipped and why, null slots that stay null, texture
   or buffer refusals, streaming counters around world ~160 s); which draws make that character's clothing (a mark
   with a draw list, or the flickercap tool's draw logging) and whether they are issued at all.
@@ -1139,11 +1159,14 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 - **Known (Seen on: PR #129's counters, RX 9070 XT, boat start 125 s; stats line "not in place:"):** of the attempts
   that took a copy, mips 44,489, not 2D 5,887, depth or BC format 2,134, render target 782, array 607, info
   tiling/mips/layers 517, source not title memory 20, no umem memory 12; the device side (format features, external
-  query, layout or memory fit) 0. House: the same order (mips 34,522). So the largest reason is ours: one linear
-  image has one level in Vulkan, and `make_linear_in_place` takes single-level textures only.
+  query, layout or memory fit) 0. House: the same order (mips 34,522). So the largest reason is ours:
+  `make_linear_in_place` takes single-level textures only. **PR #137's probe (house and boat, 6 distinct mip
+  chains):** a Vulkan linear image with a mip chain does not lay its levels out as the console does (0 of 6 match);
+  e.g. 128x72 R32_SFLOAT with 7 levels: levels 0 and 1 agree, level 2 has pitch 128 on RADV against the console's
+  256 (the console pads every row to 256 bytes). So one linear image cannot take the console's chain as is.
 - **Start:** `imgmake.rs` `make_linear_in_place`; how the console lays out the levels of a linear texture
   (`frame::texture` `tiling`), whether one linear image per level (views per level) or a level-0-only image with the
-  other levels copied fits the shaders' sampling.
+  other levels copied fits the shaders' sampling (one image per level needs a view per level in the descriptor).
 
 ### Series S: cutscenes render black, and one GPU hang
 - **Goal:** the Series S version renders the café cutscene and the prison cell, and does not hang the GPU there.
