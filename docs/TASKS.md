@@ -142,7 +142,9 @@ to translate or compile new shaders are exempt and reported separately.
   the limit (frame 43-45 ms vs GPU ~35 and renderer ~33 ms).
 - **Known:** the title sends a frame within ~20 ms, the renderer then works without a gap, and the GPU starts late
   (GPU idle 7.9 ms a present: recording 2.7, handed over 1.7, not begun 2.8). The heap sync on the title's
-  submitting thread is down to ~12 ms a frame; sending early sync rounds as they are found is still open.
+  submitting thread: #127 (one pass, block stripes, one `SLOTS` event before Execute) took `sync_heaps` from
+  ~11.0 to ~5.6 ms a frame (`making` 6.9 -> ~0.8 ms) and the boat start from 25.4 to 27.9 fps, time over 33.3 ms
+  -46 % (A/B/B/A, RX 9070 XT). Sending early sync rounds as they are found is still open.
 - **Start:** `crates/victory-gpu/src/descriptor/sync.rs`, `crates/victory-gpu/src/vklive.rs`,
   `greenfield/vkback/src/frec.rs`; `docs/learnings/cpu-perf-1.md`, `docs/learnings/prison30.md`.
 
