@@ -1222,6 +1222,23 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   binding.
 - **Start:** `crates/victory-shader/src/emit/shader.rs` (`view_heap_limit`, `raw_views`), `greenfield/vkback/src/layout.rs`.
 
+### Wine's first thread stacks lie inside the title window
+- **Goal:** no Wine or host allocation lies in the title window, and a title address that is neither umem's nor
+  a view's is a counted, loud error wherever it is read, never a read of host memory.
+- **Known (Seen on: 5930321, RX 7900 XTX, GE-Proton 11-14, issue #140):** Wine puts its first two thread stacks
+  (1 MiB each: the main thread's from `__wine_main`, and one `NtCreateThreadEx` makes at process start) at
+  `[0x1_0000_0000, 0x1_0020_0000)`, where victory-hle `xmem::address_range` starts the title window (`1 << 32`). The
+  title's first umem mapping lands 2 MiB higher. The title still names addresses there: vkback logs "buffer view
+  over memory umem does not back (CPU memory, null): SRV 0x100000000 len 320", and a texture filled from title
+  memory starts at 0x1_0000_0000, so it reads a Wine stack as title data. vkback's live guards made those stacks
+  read-only and the process died (issue #139; PR #141, under review, makes the guards take title memory only and
+  count the rest in `LIVE_NOT_TITLE`).
+- **Open:** what the console has at the bottom of the title window and whether the title expects its first
+  allocation there (the addresses it names suggest it computes them from that base); where the loader can reserve
+  the whole window before Wine makes its first threads.
+- **Start:** `crates/victory-hle/src/modules/xmem.rs` (`address_range`), the loader's start-up before the first
+  thread; `docs/learnings/wine-unixlib.md`, "Live guards on Wine thread stacks".
+
 ### Renderer failure handling
 - **Goal:** a stopped renderer ends the process with the reason in the log and the exit code, instead of leaving the
   title waiting forever; a failed submit without device loss cannot leave a fence value that is never reached.
