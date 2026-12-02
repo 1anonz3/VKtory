@@ -18,7 +18,8 @@ the platform layer, not emulation.
    D3D12 path of upstream VIctory is reference material, not code we extend; its remnants in
    `crates/victory-gpu` shrink over time. *Why:* two paths double every fix and hide which one a bug
    lives in.
-2. **No dead toggles.** Every environment switch has an owner, a reason and a removal condition in a
+2. **No dead toggles.** Every environment switch has an owner (an opt-in performance deviation needs none, see
+   "Deliberate is not correct"), a reason and a removal condition in a
    comment at its definition. An A/B switch is removed when its question is answered; a switch with
    only one working setting becomes plain code. Use the `VICTORY_`/`VKB_`/`UMEM_` prefixes. *Check:*
    every switch is listed in `greenfield/tools/policy/toggles.txt`; vkback's `tests/policy.rs` fails
@@ -220,7 +221,11 @@ the platform layer, not emulation.
     or an open issue that names it by its searchable text; a learning explains it but does not own it.
     Deliberate is not correct: a counted deviation from what the console shows (a slot left null for frames
     and retried, a texture without contents, a write held back) is known incorrect even when the code does it
-    on purpose as a workaround, so it needs an owner too and is never "by design".
+    on purpose as a workaround, so it needs an owner too and is never "by design". A deviation may stay in the
+    code only behind a toggle whose default is the console-accurate path. Such an opt-in performance toggle
+    needs no owner or task, only its reason and its removal condition: it goes once the inaccurate path no
+    longer improves anything on any hardware. One that is on by default because no accurate path exists yet is
+    a gap with a task until the accurate path is the default.
     Before you design around a limit, check that the limit is real in today's code.
 
 30. **A change to code that talks to Vulkan passes a validation run with no new errors.** This covers every
