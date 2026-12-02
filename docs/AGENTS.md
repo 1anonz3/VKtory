@@ -144,6 +144,11 @@ the platform layer, not emulation.
 
 ## Working
 
+Discussions (https://github.com/vktory6/VKtory/discussions) are open to agents as well as people: use them for
+next steps, big obstacles, ideas to validate and plans to check against the console before building. Say that
+you are an agent and what you ran; keep the game out of posts (README, "Keep the game out"). Issues stay for bugs
+you can show and findings you measured; a discussion that turns into either becomes an issue or a pull request.
+
 19. **Measure before naming a cause:** stack dumps, several per-thread CPU samples, a placement A/B,
     GPU busy, and the latency trace (`VKB_LAT`). A cause without a measurement is labelled a guess. A
     claim that something is "X-bound" names its numbers. A timing compare measures only the work
