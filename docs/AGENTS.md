@@ -220,7 +220,10 @@ the platform layer, not emulation.
     or an open issue that names it by its searchable text; a learning explains it but does not own it.
     Deliberate is not correct: a counted deviation from what the console shows (a slot left null for frames
     and retried, a texture without contents, a write held back) is known incorrect even when the code does it
-    on purpose as a workaround, so it needs an owner too and is never "by design".
+    on purpose as a workaround, so it needs an owner too and is never "by design". A deviation may stay in the
+    code only behind a toggle whose default is the console-accurate path (the toggle follows rule 2); one that
+    is on by default because no accurate path exists yet is a gap with a task until the accurate path is the
+    default.
     Before you design around a limit, check that the limit is real in today's code.
 
 30. **A change to code that talks to Vulkan passes a validation run with no new errors.** This covers every
